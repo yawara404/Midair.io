@@ -1085,4 +1085,86 @@ onBeforeUnmount(() => {
     gap: 6px;
   }
 }
+/* Match the compact, softly rounded panels used by the station directory. */
+.station-view { --station-radius: 5px; }
+.station-view__grid { gap: 18px; }
+.station-view__side { gap: 18px; }
+.station-view :deep(.tuner),
+.station-view :deep(.player),
+.station-view :deep(.playlog),
+.station-view :deep(.chat),
+.station-view :deep(.input),
+.station-view .now,
+.station-view .thread-bar,
+.station-view .connection-note { border: 1px solid var(--line); border-radius: var(--station-radius); }
+.station-view :deep(.tuner) { padding: 16px; gap: 14px; }
+.station-view :deep(.tuner__meter) { border-radius: 4px; border-color: var(--line); padding: 14px 10px; }
+.station-view :deep(.tuner__display) { font-size: 38px; font-weight: 600; line-height: 1.25; }
+.station-view :deep(.tuner__program-name) { font-size: 15px; }
+.station-view :deep(.tuner__program-desc) { line-height: 1.8; }
+.station-view :deep(.tuner__step),
+.station-view :deep(.preset),
+.station-view :deep(.playlog__action-btn),
+.station-view :deep(.playlog__toggle),
+.station-view .thread-bar__archive { border-radius: 3px; }
+.station-view :deep(.preset) { min-height: 36px; }
+.station-view .now { padding: 12px 14px; gap: 10px; }
+.station-view .now__callsign { font-size: 14px; line-height: 1.6; }
+.station-view .now__freq { font-size: 12px; color: var(--text-dim); }
+.station-view .now .btn { min-height: 32px; margin-left: 0; padding: 6px 9px; }
+.station-view .now__fav-songs-btn { color: var(--text); border-color: var(--line-strong); }
+.station-view .now__share, .station-view .now__fav { min-width: 32px; }
+.station-view .thread-bar { padding: 9px 12px; margin: 10px 0; background: var(--panel-deep); font-size: 11px; }
+.station-view .thread-bar__no { border-radius: 3px; padding: 4px 7px; }
+.station-view :deep(.chat__log) { padding: 16px; gap: 16px; scrollbar-gutter: stable; }
+.station-view :deep(.msg) { padding: 4px 0 4px 12px; border-left: 2px solid var(--line); }
+.station-view :deep(.msg__author) { font-size: 11px; font-weight: 600; }
+.station-view :deep(.msg__time) { color: var(--text-dim); font-size: 10px; }
+.station-view :deep(.msg__content) { font-size: 13px; line-height: 1.85; margin-top: 6px; }
+.station-view :deep(.msg--dj) { padding: 12px 14px; background: #1b1b1b; background-image: none; border-left-color: #888; border-radius: 0 4px 4px 0; }
+.station-view :deep(.msg--system) { opacity: 1; border-left: 0; padding: 2px 0; }
+.station-view :deep(.msg--system .msg__content) { font-size: 11px; color: var(--faint); }
+.station-view :deep(.input) { background: var(--panel); padding: 12px; margin-top: 10px; gap: 10px; }
+.station-view :deep(.input__field) { border-radius: 4px; border-color: var(--line); min-height: 40px; font-size: 12px; }
+.station-view :deep(.input__field:focus) { border-color: var(--text-dim); }
+.station-view :deep(.input__hint) { font-size: 10px; line-height: 1.7; }
+.station-view :deep(.input__hint--sub) { border-left: 0; padding-left: 0; }
+.station-view :deep(.player) { padding: 16px; gap: 12px; }
+.station-view :deep(.player__head) { flex-wrap: wrap; row-gap: 8px; }
+.station-view :deep(.player__box), .station-view :deep(.player__track-info) { border-color: var(--line); border-radius: 4px; }
+.station-view :deep(.player__tag) { font-size: 9px; letter-spacing: 1.5px; }
+.station-view :deep(.player__static-note) { color: var(--text-dim); line-height: 1.8; }
+.station-view :deep(.playlog) { overflow: hidden; }
+.station-view :deep(.playlog__head) { padding: 10px 12px; border-color: var(--line); gap: 8px; flex-wrap: wrap; }
+.station-view :deep(.playlog__tab) { font-size: 11px; padding: 7px 4px; }
+.station-view :deep(.playlog__item) { padding: 12px; gap: 10px; }
+.station-view :deep(.playlog__item-main) { gap: 5px; }
+.station-view :deep(.playlog__track-title) { font-size: 12px; line-height: 1.6; }
+.station-view :deep(.playlog__time) { font-size: 10px; color: var(--faint); }
+.station-view .fav-modal__panel { border-radius: var(--station-radius); overflow: hidden; }
+@media (min-width: 1081px) {
+  .station-view .station-view__grid { grid-template-columns: minmax(220px, .72fr) minmax(360px, 1.8fr) minmax(280px, .9fr); }
+}
+@media (max-width: 1080px) {
+  .station-view__grid, .station-view__side { gap: 14px; }
+  .station-view :deep(.tuner) { padding: 14px; }
+  .station-view .station-view__tuner-toggle { border-radius: var(--station-radius); padding: 12px; }
+}
+@media (max-width: 600px) {
+  .station-view .now { padding: 10px 12px; gap: 8px; }
+  .station-view .now__callsign { font-size: 13px; }
+  .station-view :deep(.chat__log) { padding: 12px; gap: 14px; }
+  .station-view :deep(.msg__content) { font-size: 12px; line-height: 1.8; }
+  .station-view :deep(.msg--dj) { padding: 10px 12px; }
+  .station-view :deep(.input) { padding: 10px; }
+  .station-view :deep(.input__row) { flex-wrap: wrap; }
+  .station-view :deep(.input__yt-wrap) { flex-basis: 100%; }
+  .station-view :deep(.input__btn-req), .station-view :deep(.input__btn-dj) { flex: 1; }
+}
+@media (max-width: 1080px) {
+  .station-view { flex: 0 0 auto; height: auto; }
+  .station-view .station-view__grid { flex: 0 0 auto; grid-auto-rows: auto; align-content: start; }
+  .station-view__tuner { min-height: min-content; }
+  .station-view__tuner-toggle { flex-shrink: 0; }
+}
 </style>
