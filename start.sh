@@ -179,7 +179,7 @@ build_frontend_if_needed() {
   if [ -f "$index" ] && grep -qF "src=\"${PUBLIC_PREFIX}/assets/" "$index"; then
     # Rebuild when the UI or build configuration changed, even if the base is identical.
     local newer
-    newer="$(find "${SCRIPT_DIR}/frontend/src" "${SCRIPT_DIR}/frontend/public" \
+    newer="$(find "${SCRIPT_DIR}/frontend/src" "${SCRIPT_DIR}/frontend/public" "${SCRIPT_DIR}/frontend/pwa" \
       "${SCRIPT_DIR}/frontend/index.html" "${SCRIPT_DIR}/frontend/package.json" \
       "${SCRIPT_DIR}/frontend/package-lock.json" "${SCRIPT_DIR}/frontend/vite.config.js" \
       -type f -newer "$index" -print -quit)"

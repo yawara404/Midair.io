@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { pwaPlugin } from './pwa/plugin.js'
 
 // Google Analytics の測定IDを index.html に埋め込む。
 // （Vite の %VITE_*% 置換は「変数が未定義だとプレースホルダのまま残る」ため、
@@ -19,13 +20,14 @@ function gaIdPlugin() {
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [vue(), gaIdPlugin()],
+  plugins: [vue(), gaIdPlugin(), pwaPlugin()],
   // 公開中の radio.wawa-app.me はサブパス維持のため base は '/Midair.io/'
   // （ルート直下配信にする場合は BASE_PATH を指定しない＝既定の '/'）
   base: process.env.BASE_PATH || '/',
   define: {
     // Vite dev / 通常ビルドでは false（APIは相対 /api、履歴ルーティング）
     __STANDALONE__: 'false',
+    __PWA_BUILD__: JSON.stringify(Date.now().toString(36)),
     __VUE_OPTIONS_API__: 'true',
     __VUE_PROD_DEVTOOLS__: 'false',
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',

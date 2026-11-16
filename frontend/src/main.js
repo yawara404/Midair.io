@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router'
 import { initAnalytics } from './analytics'
 import { initSeo } from './seo'
+import { initPwa } from './pwa'
 
 createApp(App).use(createPinia()).use(router).mount('#app')
 
@@ -14,3 +15,6 @@ initAnalytics(router)
 // （公開URL: https://radio.wawa-app.me/Midair.io/。旧URLは退役）
 initSeo(router)
 
+
+// Install support is enabled only in the production web build.
+initPwa()

@@ -54,6 +54,14 @@
 
           <div class="help__body">
             <section class="help__sec">
+              <h4>アプリとして使う</h4>
+              <p v-if="appInstalled" class="pwa-install-note">インストール済みのアプリで利用中です。</p>
+              <template v-else>
+                <button v-if="installPrompt" class="btn btn--primary" type="button" @click="installApp">Midair.ioをインストール</button>
+                <p class="pwa-install-note">iPhone・iPadではSafariの共有メニューから「ホーム画面に追加」。PCやAndroidではブラウザの「アプリをインストール」から追加できます。</p>
+              </template>
+            </section>
+            <section class="help__sec">
               <h4>はじめかた</h4>
               <ul>
                 <li><b>ホーム</b>：周波数ダイヤルで局を選ぶ（±0.1は長押しで連続調整）</li>
@@ -184,6 +192,7 @@ import { useAuthStore } from './stores/auth'
 import { api } from './api'
 import ToastHost from './components/ToastHost.vue'
 import AppIcon from './components/AppIcon.vue'
+import { installPrompt, appInstalled, installApp } from './pwa'
 
 const auth = useAuthStore()
 const route = useRoute()
