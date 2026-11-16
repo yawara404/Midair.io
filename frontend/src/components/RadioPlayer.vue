@@ -183,7 +183,7 @@ const staticLabel = computed(() =>
   props.status === 'off_air' ? 'OFF AIR — 砂嵐' : 'NO MUSIC — 砂嵐'
 )
 const staticNote = computed(() =>
-  !props.videoId && props.status !== 'off_air' ? '曲はまだリクエストされていません。' : ''
+  !props.videoId && props.status !== 'off_air' ? '次の曲を待っています。「抽選」から参加できます。' : ''
 )
 
 const playerEl = ref(null)

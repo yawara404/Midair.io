@@ -34,10 +34,10 @@
               <button
                 class="msg__yt-req-btn"
                 type="button"
-                title="この曲をリクエスト欄にセット"
+                title="この曲を抽選候補に追加"
                 @click="$emit('request-track', part.url)"
               >
-                ♪ リクエスト
+                抽選
               </button>
             </span>
           </template>

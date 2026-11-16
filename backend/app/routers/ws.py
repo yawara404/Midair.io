@@ -1,7 +1,7 @@
 """WebSocket エンドポイント。リアルタイムチャット・曲リクエスト・DJ呼びかけ。
 
 認証は任意。クエリ `?token=<JWT>` を渡すとログイン済みとして扱われ、
-送信者名にユーザー名が使われる。開局者は BGM 強制切り替え・モデレーション権限を持つ。
+送信者名にユーザー名が使われる。曲の応募は権限に関係なく抽選候補として扱う。
 """
 import random
 import time
@@ -30,6 +30,7 @@ from app.services.sessions import (
     record_track,
 )
 from app.services.websocket_manager import manager
+from app.services.lottery import enter as enter_lottery, candidates as lottery_candidates
 
 router = APIRouter()
 
@@ -98,6 +99,7 @@ async def websocket_endpoint(websocket: WebSocket, station_id: int):
             ),
         }
         user = await session.get(User, user_id) if user_id else None
+        welcome_candidates = [r.to_dict() for r in await lottery_candidates(session, station_id)]
         username = user.username if user else None
         user_role = user.role if user else None
 
@@ -120,6 +122,7 @@ async def websocket_endpoint(websocket: WebSocket, station_id: int):
                 "station_id": station_id,
                 "station_name": station_name,
                 "track": welcome_track,
+                "candidates": welcome_candidates,
             }
         )
 
@@ -257,60 +260,12 @@ async def websocket_endpoint(websocket: WebSocket, station_id: int):
                         {"type": "error", "content": "YouTubeのURLまたは動画IDを正しく入力してください"}
                     )
                     continue
-                if is_broadcaster:
-                    # 開局者（局のオーナー）または管理者はBGMを強制切り替えできる。
-                    # 停波中のプリセット局なら、放送も開始して曲をそのまま流す。
-                    # 自動DJ局（DJ BOT / Vocaloid BOT / 管理者セレクト）は常時 live なので
-                    # ここで放送開始になることはない（＝この対象に含まれない）。
+                try:
                     async with async_session_factory() as session:
-                        station = await session.get(Station, station_id)
-                        is_bot_station = (
-                            await session.get(BotStation, station_id)
-                        ) is not None
-                        was_live = station.status == "live"
-                        station.current_youtube_id = video_id
-                        station.playback_started_at = _now()
-                        station.set_status("live")
-                        await session.commit()
-                        if not was_live and not is_bot_station:
-                            # 放送セッションを発行する（無いまま live にすると
-                            # 切り忘れ対策の基準時刻が局の作成日時になり即停波してしまう）
-                            await open_session(session, station)
-                        # 選曲ログに記録
-                        await record_track(session, station_id, video_id)
-                        started_iso = station.playback_started_at.isoformat()
-                        station_freq = station.frequency
-                    payload = await _persist_message(
-                        station_id, handle, f"曲をオンエアしました: https://youtu.be/{video_id}",
-                        user_id=user_id, is_broadcaster=True, youtube_id=video_id,
-                    )
-                    await manager.broadcast(station_id, {"type": "message", **payload})
-                    await _broadcast_track(station_id, video_id, started_iso)
-                    if not was_live and not is_bot_station:
-                        # 停波中から放送を開始したことを全クライアントへ通知
-                        await broadcast_frequency_status(station_freq, "live", station_id)
-                        await manager.broadcast(
-                            station_id,
-                            {"type": "live_update", "is_live": True, "status": "live"},
-                        )
-                        await manager.broadcast(
-                            station_id,
-                            {
-                                "type": "system",
-                                "content": "📻 リクエストで放送を開始しました（ON AIR）。",
-                                "listener_count": manager.channel_count(station_id),
-                            },
-                        )
-                    # 曲が切り替わったらDJが曲紹介コメントを投稿する
-                    schedule_track_change(station_id, video_id)
-                else:
-                    # リスナーはリクエストとして投げる（BGMは変わらない）
-                    payload = await _persist_message(
-                        station_id, handle,
-                        f"曲をリクエスト: https://youtu.be/{video_id}",
-                        user_id=user_id, youtube_id=video_id,
-                    )
-                    await manager.broadcast(station_id, {"type": "message", **payload})
+                        entry = await enter_lottery(session, station_id, video_id, handle)
+                    await websocket.send_json({"type": "lottery_entered", "candidate": entry.to_dict()})
+                except ValueError as error:
+                    await websocket.send_json({"type": "error", "content": str(error)})
 
             elif msg_type == "dj_call":
                 # 連打は無視する（チャット返信と同じクールダウンで乱用防止）

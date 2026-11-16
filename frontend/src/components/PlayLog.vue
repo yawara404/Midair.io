@@ -49,10 +49,10 @@
             <button
               class="playlog__action-btn playlog__action-btn--req"
               type="button"
-              title="この曲をリクエスト欄にセット"
+              title="この曲を抽選候補に追加"
               @click="$emit('select-request', `https://youtu.be/${t.youtube_id}`)"
             >
-              ♪ リクエスト
+              抽選
             </button>
 
             <!-- お気に入り楽曲トグル -->
@@ -92,10 +92,10 @@
             <button
               class="playlog__action-btn playlog__action-btn--req"
               type="button"
-              title="この曲をリクエスト欄にセット"
+              title="この曲を抽選候補に追加"
               @click="$emit('select-request', `https://youtu.be/${s.videoId}`)"
             >
-              ♪ リクエスト
+              抽選
             </button>
             <button
               class="playlog__action-btn playlog__action-btn--del"

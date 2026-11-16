@@ -18,6 +18,7 @@ from app.services.sessions import record_track
 from app.services.trending import random_track
 from app.services.websocket_manager import manager
 from app.services.youtube import fetch_video_duration
+from app.services.lottery import draw_next, serialized_advance
 
 # 局名 -> 選曲ソース設定（callsign で判定）
 BOT_SOURCES: dict[str, dict] = {
@@ -89,8 +90,11 @@ async def _recent_tracks(
     ]
 
 
+@serialized_advance
 async def play_next(db: AsyncSession, station: Station) -> bool:
     """局に応じたソースから次の1曲を選んでオンエアする。"""
+    if await draw_next(db, station):
+        return True
     src = resolve_source(station)
     # 直近に流した曲は避けて選曲する（同じ曲・同じ並びの繰り返しを防ぐ）
     # 曲名も渡して、同じ曲の別動画（別投稿）が続かないようにする

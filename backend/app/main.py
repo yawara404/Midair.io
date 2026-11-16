@@ -569,6 +569,19 @@ async def _lifecycle_loop() -> None:
             await check_auto_off(session)
 
 
+async def _lottery_loop():
+    from app.services.lottery import advance_normal
+    while True:
+        await asyncio.sleep(3)
+        async with async_session_factory() as session:
+            bot_ids = select(BotStation.station_id)
+            stations = (await session.execute(select(Station).where(
+                Station.is_dedicated.is_(False), Station.status == "live",
+                Station.id.not_in(bot_ids)))).scalars().all()
+            for station in stations:
+                await advance_normal(session, station)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
@@ -582,6 +595,7 @@ async def lifespan(app: FastAPI):
     dj_task = asyncio.create_task(_supervise("dj_loop", _dj_loop))
     life_task = asyncio.create_task(_supervise("lifecycle_loop", _lifecycle_loop))
     bot_task = asyncio.create_task(_supervise("dj_bot_loop", _dj_bot_loop))
+    lottery_task = asyncio.create_task(_supervise("lottery_loop", _lottery_loop))
     # Discord 双方向連携（Miaちゃん / 設定時のみ）
     await discord_bot.start()
     # 専用局の自律運行（APScheduler: 10秒間隔）
@@ -593,7 +607,7 @@ async def lifespan(app: FastAPI):
         except Exception:
             pass
     await discord_bot.stop()
-    for task in (dj_task, life_task, bot_task):
+    for task in (dj_task, life_task, bot_task, lottery_task):
         task.cancel()
         try:
             await task

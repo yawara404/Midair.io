@@ -32,6 +32,7 @@ from app.services.bot_dj import play_next
 from app.services.dj_announce import schedule_track_change
 from app.services.sessions import clear_now_playing, close_session, open_session, record_track
 from app.services.websocket_manager import manager
+from app.services.lottery import candidates as lottery_candidates, draw_next, station_lock
 
 router = APIRouter(prefix="/api", tags=["stations"])
 
@@ -491,22 +492,28 @@ async def track_ended(
     if station.is_dedicated:
         return {"success": True, "action": "dedicated"}
 
-    # 番組枠（タイムテーブル）で放送中か
-    now = datetime.now()
-    active_program = (
-        await db.execute(
-            select(Program.id)
-            .where(
-                Program.station_id == station_id,
-                Program.start_time <= now,
-                Program.end_time > now,
+    async with station_lock(station_id):
+        await db.refresh(station)
+        if station.current_youtube_id != data.video_id:
+            return {"success": True, "action": "ignored"}
+        if await draw_next(db, station):
+            return {"success": True, "action": "lottery"}
+        # 番組枠（タイムテーブル）で放送中か
+        now = datetime.now()
+        active_program = (
+            await db.execute(
+                select(Program.id)
+                .where(
+                    Program.station_id == station_id,
+                    Program.start_time <= now,
+                    Program.end_time > now,
+                )
+                .limit(1)
             )
-            .limit(1)
-        )
-    ).scalars().first()
+        ).scalars().first()
 
-    # 曲をクリア（遅れて来たリスナーに同じ曲を再生させない）
-    await clear_now_playing(db, station)
+        # 曲をクリア（遅れて来たリスナーに同じ曲を再生させない）
+        await clear_now_playing(db, station)
     if active_program is not None:
         # 番組枠の間は停波しない（曲だけクリアして放送は維持する）
         return {"success": True, "action": "cleared"}
@@ -523,7 +530,7 @@ async def track_ended(
             {
                 "type": "system",
                 "content": (
-                    "📻 曲が終了しました。次の曲がリクエストされるまで"
+                    "📻 曲が終了しました。抽選候補が集まるまで"
                     "砂嵐（待機中）です。"
                 ),
                 "listener_count": manager.channel_count(station_id),
@@ -553,3 +560,10 @@ async def preview(frequency: Optional[float] = None, db: AsyncSession = Depends(
         "listener_count": manager.channel_count(station.id),
         "youtube_video_id": station.current_youtube_id,
     }
+
+
+@router.get("/stations/{station_id}/lottery")
+async def station_lottery(station_id: int, db: AsyncSession = Depends(get_db)):
+    if await db.get(Station, station_id) is None:
+        raise HTTPException(status_code=404, detail="ステーションが見つかりません")
+    return {"success": True, "candidates": [row.to_dict() for row in await lottery_candidates(db, station_id)]}

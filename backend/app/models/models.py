@@ -4,6 +4,7 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean,
+    UniqueConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -513,3 +514,21 @@ class Thread(Base):
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "archived_at": self.archived_at.isoformat() if self.archived_at else None,
         }
+
+
+class LotteryCandidate(Base):
+    """A distinct song waiting for the next station lottery."""
+    __tablename__ = "lottery_candidates"
+    __table_args__ = (UniqueConstraint("station_id", "youtube_id", name="uq_lottery_station_song"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id", ondelete="CASCADE"), index=True)
+    youtube_id: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(255))
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=200)
+    requested_by_name: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "youtube_id": self.youtube_id, "title": self.title,
+                "requested_by_name": self.requested_by_name,
+                "created_at": self.created_at.isoformat()}

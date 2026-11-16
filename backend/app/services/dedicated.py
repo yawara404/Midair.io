@@ -22,6 +22,7 @@ from app.models.models import (
 from app.services.dj_announce import schedule_track_change
 from app.services.sessions import record_track
 from app.services.websocket_manager import manager
+from app.services.lottery import draw_next, serialized_advance
 
 _DEFAULT_DURATION = 200
 # 1曲の最大再生秒数（ライブ配信など極端に長い尺をクランプ）
@@ -100,9 +101,12 @@ def _is_finished(station: Station, now: datetime) -> bool:
     )
 
 
+@serialized_advance
 async def advance_station(db: AsyncSession, station: Station, now: Optional[datetime] = None) -> bool:
     """専用局の次の曲を選んで送出する（キュー優先 → ライブラリ）。"""
     now = now or datetime.now()
+    if await draw_next(db, station, now):
+        return True
 
     # 1. 送信キューを優先（未再生・sort_order 昇順）
     queued = (

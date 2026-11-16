@@ -17,14 +17,14 @@
       </button>
     </form>
 
-    <button class="input__tools-toggle" type="button" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">{{ toolsOpen ? 'リクエスト・DJを閉じる ▴' : '♪ 曲のリクエスト・DJ ▾' }}</button>
+    <button class="input__tools-toggle" type="button" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">{{ toolsOpen ? '抽選・DJを閉じる ▴' : '抽選・DJ ▾' }}</button>
     <div class="input__extras" :class="{ 'is-open': toolsOpen }">
     <!-- リクエスト入力欄 -->
     <div class="input__row">
       <div class="input__yt-wrap">
         <input
           ref="ytField"
-          aria-label="リクエストするYouTubeのURLまたは動画ID"
+          aria-label="抽選に参加するYouTubeのURLまたは動画ID"
           v-model="youtube"
           class="input__field input__field--yt"
           type="text"
@@ -47,7 +47,7 @@
         :disabled="disabled || !youtube.trim()"
         @click="request"
       >
-        ♪ リクエスト
+        抽選
       </button>
       <button class="btn btn--ghost input__btn-dj" :disabled="disabled" @click="callDj">
         DJを呼ぶ
@@ -58,7 +58,7 @@
     <div v-if="parsedVideoId" class="input__yt-preview">
       <span class="input__yt-tag">✓ 検出</span>
       <span class="input__yt-id">{{ parsedVideoId }}</span>
-      <span class="input__yt-desc">としてリクエストします</span>
+      <span class="input__yt-desc">を抽選候補に追加します</span>
     </div>
 
     <p class="input__hint">
@@ -66,7 +66,7 @@
       呼ぶとしばらく（既定10分）DJが滞在して独り口も話し、呼ばれなければ自動退出します。
     </p>
     <p v-if="!broadcaster" class="input__hint input__hint--sub">
-      リクエストは掲示板への投稿になります（曲の切り替えは開局者・管理者のみ）
+      候補の中から、曲が終わるごとに1曲を抽選します。
     </p>
     </div>
   </div>

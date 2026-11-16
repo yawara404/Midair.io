@@ -43,7 +43,7 @@
           <button
             class="btn btn--ghost now__fav-songs-btn"
             type="button"
-            title="お気に入り楽曲一覧（リクエストできます）"
+            title="お気に入り楽曲一覧（抽選に参加できます）"
             @click="favModalOpen = true"
           >
             ♡ 推し曲 ({{ songFavStore.favorites.length }})
@@ -143,12 +143,15 @@
           @track-info="onTrackInfo"
           @fav="onPlayerFav"
         />
+        <div class="station-view__history-grid">
         <PlayLog
           :station-id="currentStation ? currentStation.id : null"
           :latest="latestTrack"
           :reload-key="trackReloadKey"
           @select-request="onRequestFromItem"
         />
+        <LotteryCandidates :candidates="lotteryCandidates" :winner="lotteryWinner" :error="lotteryError" @reload="loadLottery" />
+        </div>
       </div>
     </div>
 
@@ -183,7 +186,7 @@
                   type="button"
                   @click="requestAndCloseFav(s.videoId)"
                 >
-                  ♪ リクエスト
+                  抽選
                 </button>
                 <button
                   class="btn btn--ghost btn--sm"
@@ -222,6 +225,7 @@ import ChatStream from '../components/ChatStream.vue'
 import MessageInput from '../components/MessageInput.vue'
 import RadioPlayer from '../components/RadioPlayer.vue'
 import PlayLog from '../components/PlayLog.vue'
+import LotteryCandidates from '../components/LotteryCandidates.vue'
 import DjModal from '../components/DjModal.vue'
 import MarqueeText from '../components/MarqueeText.vue'
 import { api, getToken, wsHost, wsPath } from '../api'
@@ -235,6 +239,9 @@ const router = useRouter()
 const auth = useAuthStore()
 const songFavStore = useSongFavoritesStore()
 
+const lotteryCandidates = ref([])
+const lotteryWinner = ref(null)
+const lotteryError = ref(false)
 const stations = ref([])
 const stationLoadError = ref(false)
 const frequency = ref(80.0)
@@ -358,7 +365,19 @@ function connect(stationId) {
 
 function handleEvent(data) {
   switch (data.type) {
+    case 'lottery_update':
+      lotteryCandidates.value = data.candidates || []
+      lotteryError.value = false
+      break
+    case 'lottery_drawn':
+      lotteryWinner.value = data.winner
+      break
+    case 'lottery_entered':
+      toastOk('抽選候補に追加しました')
+      break
     case 'welcome':
+      lotteryCandidates.value = data.candidates || []
+      lotteryError.value = false
       handle.value = data.handle
       isBroadcaster.value = Boolean(data.is_broadcaster)
       if (data.track) {
@@ -470,6 +489,9 @@ function commitDial() {
 
 function tuneTo(station) {
   if (!station) return
+  lotteryCandidates.value = []
+  lotteryWinner.value = null
+  lotteryError.value = false
   frequency.value = station.frequency
   dialFrequency.value = station.frequency
   listenerCount.value = station.listener_count || 0
@@ -505,11 +527,17 @@ function callDj(text) {
 
 // 再生ログやお気に入りから曲を選択してリクエスト欄にセット（または即時送信）
 function onRequestFromItem(url) {
-  if (!url) return
-  if (messageInputRef.value && messageInputRef.value.setRequestUrl) {
-    messageInputRef.value.setRequestUrl(url, false)
-    toastInfo('リクエスト欄にセットしました')
-  }
+  if (!connected.value) { toastError('チャットに接続してから抽選に参加してください'); return }
+  requestYoutube(url)
+}
+
+async function loadLottery() {
+  const id = currentStation.value?.id
+  if (!id) return
+  try {
+    const result = await api(`/stations/${id}/lottery`)
+    if (currentStation.value?.id === id) { lotteryCandidates.value = result.candidates || []; lotteryError.value = false }
+  } catch (_) { if (currentStation.value?.id === id) lotteryError.value = true }
 }
 
 // お気に入りモーダルからリクエストしてモーダルを閉じる
@@ -1187,4 +1215,12 @@ onBeforeUnmount(() => {
   .station-view .thread-bar { margin: 8px 0; padding: 7px 10px; }
   .station-view :deep(.input__field) { font-size: 16px; } /* Prevent iOS focus zoom. */
 }
+.station-view__history-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.station-view__history-grid > * { min-width: 0; }
+.station-view__history-grid :deep(.playlog__head), .station-view__history-grid :deep(.playlog__item) { flex-wrap: wrap; }
+.station-view__history-grid :deep(.playlog__item-main) { flex-basis: 100%; }
+@media (min-width: 1281px) {
+  .station-view .station-view__grid { grid-template-columns: minmax(220px, .65fr) minmax(360px, 1.55fr) minmax(400px, 1.2fr); }
+}
+@media (max-width: 1280px) { .station-view__history-grid { grid-template-columns: 1fr; } }
 </style>
