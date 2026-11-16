@@ -15,7 +15,7 @@ const BASE_PATH = BASE_URL.replace(/\/$/, '')
 const API_BASE = __STANDALONE__ ? `http://${location.hostname || 'localhost'}:8000` : BASE_PATH
 
 export function getToken() {
-  return localStorage.getItem('midair_token') || ''
+  try { return localStorage.getItem('midair_token') || '' } catch (_) { return '' }
 }
 
 /** APIのベースURL（相対時は空でない場合がある） */
@@ -45,13 +45,37 @@ export function discordLoginUrl(redirect) {
 }
 
 export async function api(path, options = {}) {
-  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) }
+  const { timeout = 30000, signal, ...requestOptions } = options
+  const controller = new AbortController()
+  const cancel = () => controller.abort(signal?.reason)
+  if (signal?.aborted) cancel()
+  else signal?.addEventListener('abort', cancel, { once: true })
+  const timer = setTimeout(() => controller.abort(), timeout)
+  const headers = new Headers(requestOptions.headers)
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const token = getToken()
-  if (token) headers.Authorization = `Bearer ${token}`
-  const res = await fetch(`${apiRoot()}${path}`, { ...options, headers })
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error(body.detail || body.error || `HTTP ${res.status}`)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  try {
+    const res = await fetch(`${apiRoot()}${path}`, { ...requestOptions, headers, signal: controller.signal })
+    if (res.status === 204) return {}
+    const body = await res.json().catch(() => null)
+    if (!res.ok) {
+      const detail = body?.detail || body?.error
+      const message = typeof detail === 'string' ? detail : Array.isArray(detail)
+        ? detail.map(item => item.msg).filter(Boolean).join(' / ')
+        : ''
+      const error = new Error(message || `通信に失敗しました（HTTP ${res.status}）`)
+      error.status = res.status
+      throw error
+    }
+    if (!body || typeof body !== 'object') throw new Error('サーバーからの応答を読み込めませんでした。もう一度お試しください。')
+    return body
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) throw new Error('通信がタイムアウトしました。もう一度お試しください。')
+    if (error instanceof TypeError) throw new Error('サーバーに接続できませんでした。通信環境を確認してください。')
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
   }
-  return body
 }

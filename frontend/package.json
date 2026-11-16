@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "build:standalone": "vite build --config vite.standalone.config.js",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.js",
+    "build:production": "BASE_PATH=/Midair.io/ vite build"
   },
   "dependencies": {
     "vue": "^3.4.21",

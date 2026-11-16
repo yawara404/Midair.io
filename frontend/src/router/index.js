@@ -46,6 +46,8 @@ const router = createRouter({
     { path: '/privacy', component: HomeView },
     { path: '/terms', component: HomeView },
     { path: '/sitemap', component: HomeView },
+    // 未知のパスや末尾スラッシュの差異などに対するフォールバック（画面が真っ黒になるのを防止）
+    { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   // 履歴を行き来（back / forward）したときはスクロール位置を復元し、
   // 新規遷移では先頭へ戻す。

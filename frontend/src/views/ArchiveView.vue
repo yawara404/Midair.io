@@ -1,18 +1,15 @@
 <template>
   <div class="archive">
-    <!-- 直前の画面に戻る（履歴が無ければホームへ） -->
-    <div class="page-nav">
-      <button class="btn btn--ghost" @click="goBack">← 戻る</button>
-    </div>
-    <div class="archive__head">
+    <div class="archive__head page-heading">
       <div>
+        <p class="eyebrow">FROM THE ARCHIVE</p>
         <h2>過去スレッド（アーカイブ）</h2>
         <p>
           周波数ごとのスレッド一覧です（1スレ {{ maxPosts }} 投稿で自動的に新スレへ）。
           <strong>ログイン不要</strong>で過去ログを読めます。
         </p>
       </div>
-      <button class="btn btn--ghost" @click="loadThreads">↻ 更新</button>
+      <div class="page-heading__actions"><button class="btn btn--ghost" @click="goBack">← 戻る</button><button class="btn btn--ghost" @click="loadThreads">↻ 更新</button></div>
     </div>
 
     <p v-if="!groups.length" class="archive__empty">まだスレッドがありません。</p>

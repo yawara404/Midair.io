@@ -6,14 +6,12 @@
       <div class="tuner__unit">MHz</div>
     </div>
 
-    <div
-      class="knob"
-      :style="{ transform: `rotate(${knobAngle}deg)` }"
-      @pointerdown="startDrag"
-      title="ドラッグで周波数を合わせる"
-    >
-      <div class="knob__notch"></div>
-    </div>
+    <FrequencyDial
+      :model-value="currentFrequency"
+      @update:model-value="emitFreq"
+      @finish="snapToStation"
+      @commit="canCommit && $emit('commit')"
+    />
 
     <div class="tuner__fine">
       <button
@@ -21,6 +19,8 @@
         type="button"
         aria-label="周波数を0.1下げる"
         @pointerdown="startStep(-0.1, $event)"
+        @keydown.enter.prevent="nudge(-0.1)"
+        @keydown.space.prevent="nudge(-0.1)"
         @pointerup="stopStep"
         @pointerleave="stopStep"
         @pointercancel="stopStep"
@@ -28,6 +28,7 @@
       >−0.1</button>
       <input
         class="tuner__slider"
+        aria-label="受信する周波数"
         type="range"
         min="76"
         max="89.0"
@@ -41,6 +42,8 @@
         type="button"
         aria-label="周波数を0.1上げる"
         @pointerdown="startStep(0.1, $event)"
+        @keydown.enter.prevent="nudge(0.1)"
+        @keydown.space.prevent="nudge(0.1)"
         @pointerup="stopStep"
         @pointerleave="stopStep"
         @pointercancel="stopStep"
@@ -63,8 +66,8 @@
     </template>
 
     <div class="tuner__status">
-      <span class="tuner__live">● ON AIR</span>
-      <span class="tuner__listeners">LISTENER {{ listenerCount }}</span>
+      <span class="tuner__live">{{ currentChannel?.is_live ? '● ON AIR' : currentChannel ? '○ OFF AIR' : 'NO SIGNAL' }}</span>
+      <span class="tuner__listeners">LISTENER {{ tunedFrequency == null || Math.abs(currentFrequency - tunedFrequency) < .05 ? listenerCount : currentChannel?.listener_count || 0 }}</span>
     </div>
 
     <div class="tuner__program">
@@ -82,10 +85,14 @@
         v-for="ch in channels"
         :key="ch.id"
         class="preset"
-        :title="ch.name"
-        :class="{ 'is-active': Math.abs(ch.frequency - currentFrequency) < 0.05 }"
+        :title="`${ch.frequency.toFixed(1)}MHz ${ch.name || ch.callsign || ''}${ch.status === 'live' ? ' (ON AIR)' : ''}`"
+        :class="{
+          'is-active': Math.abs(ch.frequency - currentFrequency) < 0.05,
+          'is-live': ch.status === 'live'
+        }"
         @click="$emit('change-frequency', ch.frequency)"
       >
+        <span v-if="ch.status === 'live'" class="preset__dot">●</span>
         {{ ch.frequency.toFixed(1) }}
       </button>
     </div>
@@ -95,6 +102,7 @@
 <script setup>
 import { computed, watch, onBeforeUnmount } from 'vue'
 import MarqueeText from './MarqueeText.vue'
+import FrequencyDial from './FrequencyDial.vue'
 
 const props = defineProps({
   channels: { type: Array, default: () => [] },
@@ -114,7 +122,6 @@ const currentChannel = computed(
   () => props.channels.find((c) => Math.abs(c.frequency - props.currentFrequency) < 0.05) || null
 )
 // 76.0 → -135deg, 89.0 → +135deg
-const knobAngle = computed(() => ((props.currentFrequency - 76) / 13.0) * 270 - 135)
 
 // 直近で合わせた周波数（プロパティ更新は非同期なので自前で保持する）
 let lastFreq = props.currentFrequency
@@ -167,13 +174,7 @@ function stopStep() {
   }
 }
 
-onBeforeUnmount(() => {
-  stopStep()
-  if (dragging) {
-    window.removeEventListener('pointermove', onDrag)
-    window.removeEventListener('pointerup', stopDrag)
-  }
-})
+onBeforeUnmount(stopStep)
 
 function onSlider(e) {
   emitFreq(parseFloat(e.target.value))
@@ -203,32 +204,6 @@ function snapToStation() {
   }
 }
 
-// ノブのドラッグ操作（縦方向でチューニング）
-let dragging = false
-let startY = 0
-let startFreq = 0
-
-function startDrag(e) {
-  dragging = true
-  startY = e.clientY
-  startFreq = props.currentFrequency
-  window.addEventListener('pointermove', onDrag)
-  window.addEventListener('pointerup', stopDrag)
-}
-
-function onDrag(e) {
-  if (!dragging) return
-  const dy = e.clientY - startY
-  emitFreq(startFreq - dy * 0.02)
-}
-
-function stopDrag() {
-  dragging = false
-  window.removeEventListener('pointermove', onDrag)
-  window.removeEventListener('pointerup', stopDrag)
-  // ドラッグ終了時に近くの局へスナップ
-  snapToStation()
-}
 </script>
 
 <style scoped>
@@ -273,34 +248,6 @@ function stopDrag() {
   font-size: 10px;
   color: var(--text-dim);
   letter-spacing: 2px;
-}
-
-/* ノブ：目盛りの刻み（conicグラデーション）。常に正円を保つ */
-.knob {
-  flex: 0 0 auto;
-  width: 120px;
-  height: 120px;
-  aspect-ratio: 1 / 1;
-  margin: 0 auto;
-  border-radius: 50%;
-  background:
-    repeating-conic-gradient(from 0deg, #2b2b2b 0deg 2deg, #101010 2deg 30deg),
-    radial-gradient(circle at 35% 30%, #2c2c2c, #0b0b0b 70%);
-  border: 2px solid var(--line-strong);
-  box-shadow: inset 0 0 14px #000;
-  cursor: ns-resize;
-  position: relative;
-  transition: transform 0.08s linear;
-  touch-action: none;
-}
-.knob__notch {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 6px;
-  height: 22px;
-  background: var(--green);
 }
 
 .tuner__fine {
@@ -414,6 +361,7 @@ function stopDrag() {
   border-radius: 0;
   font-variant-numeric: tabular-nums;
 }
+.preset[data-v-f0406bcf]:hover,
 .preset:hover {
   color: var(--green);
 }
@@ -421,6 +369,15 @@ function stopDrag() {
   border-color: var(--green);
   color: var(--green);
   background: #1a1a1a;
+}
+.preset.is-live {
+  border-color: var(--line-strong);
+}
+.preset__dot {
+  color: var(--green);
+  font-size: 8px;
+  margin-right: 2px;
+  vertical-align: middle;
 }
 
 @keyframes blink {
@@ -444,6 +401,8 @@ function stopDrag() {
     grid-template-areas:
       'meter knob'
       'fine fine'
+      'commit commit'
+      'pending pending'
       'status status'
       'program program'
       'map map'
@@ -469,20 +428,19 @@ function stopDrag() {
   .tuner__unit {
     font-size: 10px;
   }
-  .knob {
+  .frequency-dial {
     grid-area: knob;
+    --dial-size: 60px;
+    --notch-top: 5px;
+    --notch-width: 4px;
+    --notch-height: 13px;
     width: 60px;
     height: 60px;
     margin: 0;
   }
-  .knob__notch {
-    top: 5px;
-    width: 4px;
-    height: 13px;
-  }
-  .tuner__fine {
-    grid-area: fine;
-  }
+  .tuner__fine { grid-area: fine; }
+  .tuner__commit { grid-area: commit; }
+  .tuner__pending { grid-area: pending; }
   .tuner__step {
     width: 50px;
     height: 36px;

@@ -1,12 +1,15 @@
 <template>
   <div class="input">
+    <!-- チャット入力欄 -->
     <form class="input__chat" @submit.prevent="submit">
       <input
+        ref="chatField"
+        aria-label="チャットメッセージ"
         v-model="text"
         class="input__field"
         type="text"
         :disabled="disabled"
-        placeholder="ひとこと送信…（匿名）"
+        placeholder="ひとこと送信…（匿名 / Enterで送信）"
         maxlength="500"
       />
       <button class="btn btn--primary" type="submit" :disabled="disabled || !text.trim()">
@@ -14,24 +17,46 @@
       </button>
     </form>
 
+    <!-- リクエスト入力欄 -->
     <div class="input__row">
-      <input
-        v-model="youtube"
-        class="input__field input__field--yt"
-        type="text"
-        :disabled="disabled"
-        placeholder="YouTube URL / 動画ID で曲をリクエスト"
-      />
+      <div class="input__yt-wrap">
+        <input
+          ref="ytField"
+          aria-label="リクエストするYouTubeのURLまたは動画ID"
+          v-model="youtube"
+          class="input__field input__field--yt"
+          type="text"
+          :disabled="disabled"
+          placeholder="YouTube URL / 動画ID を入力（Enterで送信）"
+          @keydown.enter.prevent="request"
+        />
+        <button
+          v-if="youtube"
+          class="input__clear-btn"
+          type="button"
+          title="クリア"
+          @click="youtube = ''"
+        >
+          ✕
+        </button>
+      </div>
       <button
-        class="btn btn--amber"
+        class="btn btn--amber input__btn-req"
         :disabled="disabled || !youtube.trim()"
         @click="request"
       >
         ♪ リクエスト
       </button>
-      <button class="btn btn--ghost" :disabled="disabled" @click="callDj">
+      <button class="btn btn--ghost input__btn-dj" :disabled="disabled" @click="callDj">
         DJを呼ぶ
       </button>
+    </div>
+
+    <!-- 検出された動画IDのプレビュー（親切・安心UI） -->
+    <div v-if="parsedVideoId" class="input__yt-preview">
+      <span class="input__yt-tag">✓ 検出</span>
+      <span class="input__yt-id">{{ parsedVideoId }}</span>
+      <span class="input__yt-desc">としてリクエストします</span>
     </div>
 
     <p class="input__hint">
@@ -45,17 +70,33 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 
 const props = defineProps({
   disabled: { type: Boolean, default: false },
-  // 局のオーナー・管理者はリクエストでBGMを直接切り替えられる（リスナーは掲示板への投稿）
   broadcaster: { type: Boolean, default: false },
 })
 const emit = defineEmits(['send', 'request-youtube', 'call-dj'])
 
 const text = ref('')
 const youtube = ref('')
+const chatField = ref(null)
+const ytField = ref(null)
+
+// YouTube URL から動画IDを抽出するユーティリティ（前後の文章や余分なパラメータを除去）
+function extractYouTubeId(url) {
+  if (!url) return null
+  const trimmed = url.trim()
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    return trimmed
+  }
+  const match = trimmed.match(
+    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?[^\s]*v=|shorts\/|live\/))([a-zA-Z0-9_-]{11})/
+  )
+  return match ? match[1] : null
+}
+
+const parsedVideoId = computed(() => extractYouTubeId(youtube.value))
 
 function submit() {
   const t = text.value.trim()
@@ -67,13 +108,29 @@ function submit() {
 function request() {
   const v = youtube.value.trim()
   if (!v) return
-  emit('request-youtube', v)
+  const extracted = extractYouTubeId(v)
+  // 動画IDが抽出できればそれを送信、できなければそのまま送信（バックエンドのバリデーションに委ねる）
+  emit('request-youtube', extracted || v)
   youtube.value = ''
 }
 
 function callDj() {
   emit('call-dj', text.value)
 }
+
+// 外部からリクエスト曲を代入してフォーカスする（PlayLogやお気に入りから利用）
+function setRequestUrl(url, autoSubmit = false) {
+  youtube.value = url
+  if (autoSubmit) {
+    request()
+  } else if (ytField.value) {
+    ytField.value.focus()
+  }
+}
+
+defineExpose({
+  setRequestUrl,
+})
 </script>
 
 <style scoped>
@@ -81,19 +138,24 @@ function callDj() {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .input__chat {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .input__row {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+}
+
+.input__yt-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
 }
 
 .input__field {
@@ -103,8 +165,8 @@ function callDj() {
   border: 1px solid var(--line-strong);
   color: var(--text);
   font-family: inherit;
-  font-size: 14px;
-  padding: 10px 12px;
+  font-size: 13.5px;
+  padding: 9px 12px;
   outline: none;
   border-radius: 0;
 }
@@ -118,16 +180,66 @@ function callDj() {
   opacity: 0.4;
 }
 .input__field--yt {
-  font-size: 13px;
+  font-size: 12.5px;
+  padding-right: 28px;
+}
+
+.input__clear-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 4px;
+}
+.input__clear-btn:hover {
+  color: var(--green);
+}
+
+.input__btn-req {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.input__btn-dj {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 検出された動画IDプレビュー */
+.input__yt-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 4px 8px;
+  background: var(--panel-deep);
+  border-left: 2px solid var(--green);
+  color: var(--text-dim);
+}
+.input__yt-tag {
+  color: var(--green);
+  font-weight: 700;
+}
+.input__yt-id {
+  color: var(--text);
+  font-family: monospace;
+  background: #000;
+  padding: 1px 4px;
+}
+.input__yt-desc {
+  color: var(--faint);
 }
 
 .input__hint {
   margin: 0;
   font-size: 11px;
   color: var(--faint);
-  line-height: 1.6;
+  line-height: 1.5;
 }
-/* リクエストの挙動（リスナー向けの補足） */
 .input__hint--sub {
   border-left: 2px solid var(--line-strong);
   padding-left: 8px;
@@ -138,24 +250,15 @@ function callDj() {
     gap: 6px;
     margin-top: 6px;
   }
-  /* チャットは「入力欄＋送信」を1行に収めて縦を節約 */
-  .input__chat .input__field {
-    flex: 1 1 auto;
-    min-width: 0;
+  .input__row {
+    flex-wrap: wrap;
   }
-  .input__chat .btn {
-    flex: 0 0 auto;
-    padding: 9px 14px;
-  }
-  /* リクエスト行は折り返し（URL欄は全幅、ボタンは等幅） */
-  .input__row .input__field {
+  .input__yt-wrap {
     flex-basis: 100%;
   }
-  .input__row .btn {
+  .input__btn-req,
+  .input__btn-dj {
     flex: 1;
-  }
-  .input__field {
-    padding: 9px 10px;
   }
 }
 </style>

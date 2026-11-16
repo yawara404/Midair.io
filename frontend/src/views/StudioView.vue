@@ -1,6 +1,6 @@
 <template>
   <div class="studio">
-    <h2 class="studio__title">スタジオ</h2>
+    <header class="page-heading"><div><p class="eyebrow">YOUR BROADCAST STUDIO</p><h2 class="studio__title">スタジオ</h2><p class="page-heading__description">あなたの周波数から、音楽と会話を届けよう。</p></div></header>
 
     <!-- 切り忘れ対策（自動停波）の案内 -->
     <p v-if="autoOffText" class="studio__note">

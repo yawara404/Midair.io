@@ -1,6 +1,7 @@
 <template>
   <div class="station-view">
-    <div class="station-view__grid">
+    <div v-if="stationLoadError" class="feedback-panel" role="alert"><h3>放送局に接続できませんでした</h3><p>通信環境を確認して、もう一度お試しください。</p><button class="btn btn--primary" @click="loadStations">もう一度接続する</button></div>
+    <div v-else class="station-view__grid">
       <!-- チューナーは PC では常時表示。モバイル（幅1080px以下）のみ開閉式（既定は閉じた状態） -->
       <div class="station-view__tuner" :class="{ 'is-collapsed': !tunerOpen }">
         <button
@@ -29,13 +30,25 @@
         </p>
       </div>
 
+      <!-- メインエリア: チャットストリーム -->
       <section class="station-view__stream">
         <div class="now">
           <span class="now__dot" :class="{ 'is-live': currentStation && currentStation.is_live }"></span>
-          {{ currentStation ? currentStation.callsign : '—' }}
+          <span class="now__callsign">{{ currentStation ? currentStation.callsign : '—' }}</span>
           <span v-if="currentStation && currentStation.is_bot" class="now__bot">🤖 AUTO DJ</span>
           <span class="now__freq">{{ frequency.toFixed(1) }} MHz</span>
           <span class="now__listeners" title="いま聴いている人数">👥 {{ listenerCount }}</span>
+
+          <!-- 推し曲一覧ボタン -->
+          <button
+            class="btn btn--ghost now__fav-songs-btn"
+            type="button"
+            title="お気に入り楽曲一覧（リクエストできます）"
+            @click="favModalOpen = true"
+          >
+            ♡ 推し曲 ({{ songFavStore.favorites.length }})
+          </button>
+
           <button
             class="btn btn--ghost now__share"
             type="button"
@@ -45,10 +58,40 @@
           <button
             v-if="auth.isLoggedIn"
             class="btn btn--ghost now__fav"
+            title="この局をお気に入り登録"
             @click="toggleFavorite"
           >
             {{ favorited ? '★' : '☆' }}
           </button>
+        </div>
+
+        <!-- モバイル専用: ミニプレイヤーバー（Kiite Cafe スタイル: スクロール不要で曲把握・音量・イチ推し） -->
+        <div v-if="currentTrackTitle || playerTrack.videoId" class="station-view__mini-player">
+          <div class="mini-player__left">
+            <span class="mini-player__icon">♪</span>
+            <MarqueeText
+              class="mini-player__title"
+              :text="currentTrackTitle || 'オンエア中'"
+            />
+          </div>
+          <div class="mini-player__right">
+            <button
+              class="mini-player__fav-btn"
+              type="button"
+              title="イチ推し！"
+              @click="triggerPlayerFav"
+            >
+              ♥ 推し!
+            </button>
+            <button
+              class="mini-player__scroll-btn"
+              type="button"
+              title="プレイヤーを見る"
+              @click="scrollToPlayer"
+            >
+              📻
+            </button>
+          </div>
         </div>
 
         <!-- スレッド情報（2chライク） -->
@@ -71,8 +114,14 @@
           >🎙 DJ設定</button>
         </div>
 
-        <ChatStream :messages="messages" :my-handle="handle" />
+        <div v-if="!connected && currentStation" class="connection-note" role="status">チャットに接続していません。<button type="button" @click="connect(currentStation.id)">再接続する</button></div>
+        <ChatStream
+          :messages="messages"
+          :my-handle="handle"
+          @request-track="onRequestFromItem"
+        />
         <MessageInput
+          ref="messageInputRef"
           :disabled="!connected"
           :broadcaster="isBroadcaster"
           @send="sendChat"
@@ -81,20 +130,73 @@
         />
       </section>
 
-      <div class="station-view__side">
+      <!-- サイドエリア: プレイヤー & 再生ログ -->
+      <div ref="sideEl" class="station-view__side">
         <RadioPlayer
+          ref="radioPlayerRef"
           :video-id="playerTrack.videoId"
           :started-at="playerTrack.startedAt"
           :channel-name="currentStation ? currentStation.callsign : ''"
           :status="currentStation ? currentStation.status : ''"
           @player-error="onPlayerError"
           @ended="onPlayerEnded"
+          @track-info="onTrackInfo"
+          @fav="onPlayerFav"
         />
         <PlayLog
           :station-id="currentStation ? currentStation.id : null"
           :latest="latestTrack"
           :reload-key="trackReloadKey"
+          @select-request="onRequestFromItem"
         />
+      </div>
+    </div>
+
+    <!-- お気に入り楽曲モーダル -->
+    <div v-if="favModalOpen" class="fav-modal" @click.self="favModalOpen = false">
+      <div class="fav-modal__panel" role="dialog" aria-modal="true" aria-label="お気に入り楽曲一覧">
+        <div class="fav-modal__head">
+          <span>♡ お気に入り楽曲一覧（{{ songFavStore.favorites.length }}曲）</span>
+          <button class="fav-modal__close" type="button" @click="favModalOpen = false">✕</button>
+        </div>
+        <div class="fav-modal__body">
+          <p v-if="!songFavStore.favorites.length" class="fav-modal__empty">
+            お気に入り楽曲がまだありません。<br />
+            オンエア中に「♡ イチ推し！」を押すとここに保存されます。
+          </p>
+          <ul v-else class="fav-modal__list">
+            <li v-for="s in songFavStore.favorites" :key="s.videoId" class="fav-modal__item">
+              <div class="fav-modal__item-info">
+                <a
+                  class="fav-modal__title"
+                  :href="`https://youtu.be/${s.videoId}`"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  ♪ {{ s.title || s.videoId }}
+                </a>
+                <span v-if="s.author" class="fav-modal__author">{{ s.author }}</span>
+              </div>
+              <div class="fav-modal__item-actions">
+                <button
+                  class="btn btn--amber btn--sm"
+                  type="button"
+                  @click="requestAndCloseFav(s.videoId)"
+                >
+                  ♪ リクエスト
+                </button>
+                <button
+                  class="btn btn--ghost btn--sm"
+                  type="button"
+                  title="削除"
+                  @click="songFavStore.removeSong(s.videoId)"
+                >
+                  ✕
+                </button>
+              </div>
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
 
@@ -121,19 +223,21 @@ import MessageInput from '../components/MessageInput.vue'
 import RadioPlayer from '../components/RadioPlayer.vue'
 import PlayLog from '../components/PlayLog.vue'
 import DjModal from '../components/DjModal.vue'
+import MarqueeText from '../components/MarqueeText.vue'
 import { api, getToken, wsHost, wsPath } from '../api'
 import { trackEvent } from '../analytics'
 import { toastOk, toastInfo, toastError } from '../toast'
 import { useAuthStore } from '../stores/auth'
+import { useSongFavoritesStore } from '../stores/songFavorites'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const songFavStore = useSongFavoritesStore()
 
 const stations = ref([])
-// 受信中の周波数（チャット・再生・スレッドが連動する）
+const stationLoadError = ref(false)
 const frequency = ref(80.0)
-// チューナーのダイヤル位置（決定するまで局は切り替わらない）
 const dialFrequency = ref(80.0)
 const messages = ref([])
 const thread = ref(null)
@@ -142,34 +246,39 @@ const handle = ref('')
 const connected = ref(false)
 const listenerCount = ref(0)
 const track = ref({ videoId: null, startedAt: null })
-// 再生ログ（PlayLog）をリアルタイム更新するための受け渡し
 const latestTrack = ref(null)
 const trackReloadKey = ref(0)
 const favorited = ref(false)
-// 局のオーナー・管理者かどうか（リクエストでBGMを切り替えられる権限）
 const isBroadcaster = ref(false)
-// DJモーダル（DJを呼ぶ / DJ設定）の開閉と状態
+
+// 現在の楽曲タイトル（Kiite Cafe スタイル: タブタイトル連動用）
+const currentTrackTitle = ref('')
+
+// Refs
+const messageInputRef = ref(null)
+const radioPlayerRef = ref(null)
+const sideEl = ref(null)
+
+// モーダル
 const djModalOpen = ref(false)
 const djModalMode = ref('call')
 const djCallText = ref('')
+const favModalOpen = ref(false)
 
-// 「DJを呼ぶ」ボタン: モーダルを開く（チャット欄の入力を初期値にする）
 function openDjCall(text) {
   djCallText.value = (text || '').trim()
   djModalMode.value = 'call'
   djModalOpen.value = true
 }
 
-// 🎙 DJ設定: 滞在時間だけを変更する
 function openDjSettings() {
   djCallText.value = ''
   djModalMode.value = 'settings'
   djModalOpen.value = true
 }
 
-// この局のURLをコピー（コピーできない環境ではURLを通知に出す）
 async function copyLink() {
-  const url = `${location.origin}${location.pathname}`
+  const url = new URL(router.resolve(`/station/${currentStation.value?.id || route.params.id}`).href, location.href).href
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(url)
@@ -182,41 +291,32 @@ async function copyLink() {
   }
 }
 
-// モーダルの「DJを呼ぶ」→ WebSocket で dj_call を送る
 function onDjCall(message) {
   callDj((message || '').trim())
-  // 計測: DJの呼び出し
   trackEvent('dj_call', {
     station_id: currentStation.value ? currentStation.value.id : null,
     with_message: Boolean((message || '').trim()),
   })
 }
 
-// DJ設定を保存したら、その局の情報を最新にする
 function onDjSettingsSaved(station) {
   if (!station) return
   const i = stations.value.findIndex((s) => s.id === station.id)
   if (i >= 0) stations.value[i] = { ...stations.value[i], ...station }
 }
-// モバイル（幅1080px以下）ではチューナーを折りたたんでチャットを最大化する（PCでは常時表示）
-const tunerOpen = ref(false)
 
+const tunerOpen = ref(false)
 let socket = null
 
 const currentStation = computed(
   () => stations.value.find((s) => Math.abs(s.frequency - frequency.value) < 0.05) || null
 )
-
-// ダイヤルが指している局（決定する前のプレビュー）
 const pendingStation = computed(
   () => stations.value.find((s) => Math.abs(s.frequency - dialFrequency.value) < 0.05) || null
 )
-// ダイヤルと受信中がずれているか（＝決定できる状態か）
 const dialDiffers = computed(() => Math.abs(dialFrequency.value - frequency.value) >= 0.05)
 const canCommit = computed(() => Boolean(pendingStation.value) && dialDiffers.value)
 
-// 停波中（砂嵐）の局では曲を再生しない
-// （古い current_youtube_id が残っていても、砂嵐の裏で鳴り続けないようにする）
 const playerTrack = computed(() => {
   if (currentStation.value && currentStation.value.status === 'off_air') {
     return { videoId: null, startedAt: null }
@@ -273,7 +373,6 @@ function handleEvent(data) {
       messages.value = messages.value.filter((m) => m.id !== data.id)
       break
     case 'thread_update':
-      // 1000投稿に達して新スレへ切り替わった
       if (data.thread) {
         thread.value = data.thread
         messages.value = []
@@ -290,7 +389,7 @@ function handleEvent(data) {
       break
     case 'track_update':
       track.value = { videoId: data.youtube_video_id, startedAt: data.playback_started_at }
-      // 再生ログをリロードなしで更新（track が無いイベントは再取得で追随）
+      currentTrackTitle.value = ''
       if (data.track) {
         latestTrack.value = { ...data.track, _at: Date.now() }
       } else {
@@ -320,7 +419,6 @@ function handleEvent(data) {
   }
 }
 
-// 現在スレッドと投稿ログを読み込む
 async function loadThread(stationId) {
   try {
     const res = await api(`/stations/${stationId}/thread`)
@@ -334,57 +432,53 @@ async function loadThread(stationId) {
 }
 
 async function loadStations() {
+  stationLoadError.value = false
   try {
     const res = await api('/stations')
     stations.value = res.stations || []
-    if (!stations.value.length) return
+    if (!stations.value.length) { router.replace('/stations'); return }
     const routeId = Number(route.params.id)
     const target = stations.value.find((s) => s.id === routeId)
     if (!target) {
-      // 存在しない局（廃局済みのブックマーク等）はホームへ戻す
       router.replace('/')
       return
     }
     tuneTo(target)
   } catch (e) {
-    console.error(e)
+    stationLoadError.value = true
   }
 }
 
-// チューナーのダイヤル操作。この時点では局を切り替えない（決定ボタンで切り替える）
 function onDial(freq) {
   dialFrequency.value = Math.round(freq * 10) / 10
 }
 
-// ダイヤルで合わせた局に切り替える。
-// URL を更新（＝履歴に積む）してから切り替えるので、ブラウザの戻る/進むで局を行き来できる。
 function commitDial() {
   const s = pendingStation.value
   if (!s || !dialDiffers.value) return
-  // 計測: 局の切り替え（ユーザー操作）
   trackEvent('tune_station', {
     station_id: s.id,
     frequency: s.frequency,
     callsign: s.callsign,
   })
   if (Number(route.params.id) === s.id) {
-    // URL は既にこの局を指している（直接来た場合など）→ 受信だけ切り替える
     tuneTo(s)
     return
   }
   router.push(`/station/${s.id}`)
 }
 
-// 局に合わせる（決定時・履歴の移動時・初回表示時の共通処理）
 function tuneTo(station) {
   if (!station) return
   frequency.value = station.frequency
   dialFrequency.value = station.frequency
   listenerCount.value = station.listener_count || 0
   track.value = { videoId: station.current_youtube_id, startedAt: station.playback_started_at }
+  currentTrackTitle.value = ''
   loadThread(station.id)
   connect(station.id)
   refreshFavorite()
+  updatePageTitle()
 }
 
 function sendChat(text) {
@@ -396,7 +490,6 @@ function sendChat(text) {
 function requestYoutube(value) {
   if (socket && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ type: 'youtube_request', url: value }))
-    // 計測: 楽曲リクエスト（開局者・管理者の場合はその場でBGMが変わる）
     trackEvent('track_request', {
       station_id: currentStation.value ? currentStation.value.id : null,
       broadcaster: isBroadcaster.value,
@@ -410,9 +503,61 @@ function callDj(text) {
   }
 }
 
-// 曲が最後まで再生されたときの報告
-//  - 自動DJ局: 次曲へ（バックエンドが選曲）
-//  - 通常局/専用局: 曲終了を報告（通常局は砂嵐にするため。専用局はエンジンが次曲を送出）
+// 再生ログやお気に入りから曲を選択してリクエスト欄にセット（または即時送信）
+function onRequestFromItem(url) {
+  if (!url) return
+  if (messageInputRef.value && messageInputRef.value.setRequestUrl) {
+    messageInputRef.value.setRequestUrl(url, false)
+    toastInfo('リクエスト欄にセットしました')
+  }
+}
+
+// お気に入りモーダルからリクエストしてモーダルを閉じる
+function requestAndCloseFav(videoId) {
+  if (!videoId) return
+  const url = `https://youtu.be/${videoId}`
+  onRequestFromItem(url)
+  favModalOpen.value = false
+}
+
+// RadioPlayer からの曲情報通知
+function onTrackInfo(info) {
+  if (!info) return
+  currentTrackTitle.value = info.title || ''
+  updatePageTitle()
+}
+
+// ページのタイトルを Kiite Cafe スタイルで更新
+function updatePageTitle() {
+  const ch = currentStation.value ? currentStation.value.callsign : 'Midair'
+  const freq = frequency.value ? `${frequency.value.toFixed(1)}MHz` : ''
+  if (currentTrackTitle.value) {
+    document.title = `♪ ${currentTrackTitle.value} - ${ch} (${freq}) | Midair.io`
+  } else {
+    document.title = `${ch} (${freq}) | Midair.io`
+  }
+}
+
+// モバイルミニプレイヤーからプレイヤー本体の「イチ推し」を発火
+function triggerPlayerFav() {
+  if (radioPlayerRef.value && radioPlayerRef.value.onPushFav) {
+    radioPlayerRef.value.onPushFav()
+  }
+}
+
+function scrollToPlayer() {
+  if (sideEl.value) {
+    sideEl.value.scrollIntoView({ behavior: 'smooth' })
+  }
+}
+
+function onPlayerFav(favData) {
+  // イチ推し完了トースト（さりげなく）
+  if (favData.count === 1) {
+    toastOk(`♥ 『${favData.title || 'この曲'}』をイチ推ししました！`)
+  }
+}
+
 async function onPlayerEnded({ videoId } = {}) {
   const s = currentStation.value
   if (!s || !videoId) return
@@ -428,12 +573,9 @@ async function onPlayerEnded({ videoId } = {}) {
         body: JSON.stringify({ video_id: videoId, reason: 'ended' }),
       })
     }
-  } catch (e) {
-    /* 自動DJ局はバックエンドのループが次曲を処理する */
-  }
+  } catch (e) {}
 }
 
-// 埋め込み再生できなかった曲の報告（自動DJ局は次曲へ、通常局は砂嵐にする）
 async function onPlayerError({ videoId } = {}) {
   const s = currentStation.value
   if (!s || !videoId) return
@@ -449,9 +591,7 @@ async function onPlayerError({ videoId } = {}) {
         body: JSON.stringify({ video_id: videoId, reason: 'error' }),
       })
     }
-  } catch (e) {
-    /* 失敗時は何もしない（次曲はバックエンド/パーソナリティが処理する） */
-  }
+  } catch (e) {}
 }
 
 async function refreshFavorite() {
@@ -491,20 +631,24 @@ async function toggleFavorite() {
 watch(
   () => route.params.id,
   (id) => {
-    // チューナーの決定・ブラウザの戻る/進む・直リンクのいずれでもここを通る
     const s = stations.value.find((x) => x.id === Number(id))
     if (s) tuneTo(s)
   }
 )
 
-onMounted(loadStations)
+function closeFavorites(event) { if (event.key === 'Escape') favModalOpen.value = false }
+onMounted(() => { loadStations(); document.addEventListener('keydown', closeFavorites) })
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', closeFavorites)
   if (socket) socket.close()
+  document.title = 'Midair.io'
 })
 </script>
 
 <style scoped>
-/* 画面高さいっぱいに固定し、チャット欄は内部スクロールさせる */
+.connection-note { padding: 10px 12px; border: 1px solid var(--line-strong); color: var(--text-dim); font-size: 11px; line-height: 1.8; margin-bottom: 8px; }
+.connection-note button { background: none; border: 0; color: var(--text); font-size: inherit; text-decoration: underline; }
+
 .station-view {
   height: 100%;
   min-height: 0;
@@ -515,14 +659,13 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 300px 1fr 320px;
-  gap: 16px;
+  grid-template-columns: 290px 1fr 330px;
+  gap: 14px;
 }
-/* グリッド項目の min-width:auto によるトラック拡大（横見切れ）を防ぐ */
 .station-view__grid > * {
   min-width: 0;
 }
-/* チューナー列（ラッパー）。PC では中身を縦いっぱいに伸ばす */
+
 .station-view__tuner {
   display: flex;
   flex-direction: column;
@@ -545,16 +688,14 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
 }
-/* チューナー列も高さに収めてスクロール可能に */
 .station-view :deep(.tuner) {
   min-height: 0;
   overflow-y: auto;
 }
-/* チューナー開閉トグル（モバイルのみ表示。PCでは常時表示なので隠す） */
+
 .station-view__tuner-toggle {
   display: none;
 }
-/* ダイヤルが空き周波数を指しているときの案内（掲示板は切り替えない） */
 .station-view__hint {
   margin: 8px 0 0;
   font-size: 11.5px;
@@ -570,20 +711,24 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   background: var(--panel);
   border: 1px solid var(--line-strong);
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--hi);
 }
 .now__dot {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   background: var(--dim);
 }
 .now__dot.is-live {
   background: var(--hi);
   animation: blink 1.6s infinite;
+}
+.now__callsign {
+  font-weight: 700;
+  white-space: nowrap;
 }
 .now__bot {
   font-size: 10px;
@@ -591,27 +736,48 @@ onBeforeUnmount(() => {
   color: var(--green);
   border: 1px solid var(--line-strong);
   padding: 2px 6px;
+  white-space: nowrap;
 }
 .now__freq {
   margin-left: auto;
   color: var(--green);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-/* リスナー数とURLコピー（常時表示の now バーに出す） */
 .now__listeners {
-  margin-left: 10px;
+  margin-left: 8px;
   font-size: 12px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.now__share {
+
+.now__fav-songs-btn {
   margin-left: 8px;
-  padding: 2px 6px;
+  font-size: 11px;
+  padding: 3px 8px;
+  color: #ff6b8b;
+  border-color: rgba(255, 107, 139, 0.4);
+  white-space: nowrap;
+}
+.now__fav-songs-btn:hover {
+  border-color: #ff6b8b;
+  color: #ff6b8b;
+}
+
+.now__share {
+  margin-left: 6px;
+  padding: 3px 7px;
   font-size: 12px;
 }
 .now__fav {
-  margin-left: 8px;
+  margin-left: 6px;
+  padding: 3px 7px;
+}
+
+/* モバイル用ミニプレイヤーバー（画面上部にコンパクト常駐） */
+.station-view__mini-player {
+  display: none;
 }
 
 /* スレッドバー（2chライク） */
@@ -619,8 +785,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
-  margin: 8px 0 10px;
+  padding: 7px 12px;
+  margin: 6px 0 8px;
   background: var(--panel-deep);
   border: 1px solid var(--line-strong);
   font-size: 12px;
@@ -655,7 +821,6 @@ onBeforeUnmount(() => {
   background: var(--green);
   color: #000;
 }
-/* 開局者・管理者のみ表示: DJ設定を開く（過去スレと同じ見た目） */
 .thread-bar__djset {
   margin-left: 6px;
   background: none;
@@ -673,6 +838,113 @@ onBeforeUnmount(() => {
   color: #000;
 }
 
+/* お気に入り楽曲モーダル */
+.fav-modal {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 120;
+  background: rgba(0, 0, 0, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  backdrop-filter: blur(2px);
+}
+.fav-modal__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(500px, 100%);
+  max-height: 80vh;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-top: 3px solid #ff6b8b;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+}
+.fav-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line-strong);
+  font-size: 13px;
+  font-weight: 700;
+  color: #ff6b8b;
+}
+.fav-modal__close {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 14px;
+}
+.fav-modal__close:hover {
+  color: var(--text);
+}
+.fav-modal__body {
+  padding: 12px;
+  overflow-y: auto;
+}
+.fav-modal__empty {
+  color: var(--text-dim);
+  font-size: 12.5px;
+  text-align: center;
+  line-height: 1.7;
+  padding: 24px 0;
+}
+.fav-modal__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fav-modal__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--panel-deep);
+  border: 1px solid var(--line);
+}
+.fav-modal__item-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.fav-modal__title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fav-modal__title:hover {
+  color: var(--green);
+  text-decoration: underline;
+}
+.fav-modal__author {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.fav-modal__item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.btn--sm {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
 @keyframes blink {
   0%,
   100% {
@@ -684,7 +956,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1080px) {
-  /* モバイルは縦積み。チャットを画面いっぱいに近づける */
   .station-view {
     height: auto;
   }
@@ -693,7 +964,6 @@ onBeforeUnmount(() => {
     gap: 10px;
   }
   .station-view__stream {
-    /* ビューポート高さいっぱいのチャット（vh は古いブラウザ用フォールバック） */
     height: calc(100vh - 118px);
     height: calc(100dvh - 118px);
     min-height: 500px;
@@ -706,7 +976,63 @@ onBeforeUnmount(() => {
     overflow: visible;
   }
 
-  /* チューナー折りたたみトグル（モバイルのみ） */
+  /* モバイル専用ミニプレイヤーバー */
+  .station-view__mini-player {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    margin: 4px 0;
+    background: var(--panel-deep);
+    border: 1px solid var(--line-strong);
+    border-left: 3px solid var(--green);
+  }
+  .mini-player__left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+  .mini-player__icon {
+    color: var(--green);
+    font-size: 12px;
+  }
+  .mini-player__title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .mini-player__right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .mini-player__fav-btn {
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    color: #ff6b8b;
+    background: rgba(255, 107, 139, 0.12);
+    border: 1px solid rgba(255, 107, 139, 0.5);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .mini-player__fav-btn:active {
+    transform: scale(0.92);
+  }
+  .mini-player__scroll-btn {
+    font-family: inherit;
+    font-size: 12px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    padding: 3px 7px;
+    cursor: pointer;
+  }
+
   .station-view__tuner-toggle {
     display: flex;
     align-items: center;
@@ -725,7 +1051,6 @@ onBeforeUnmount(() => {
     color: var(--text);
     font-variant-numeric: tabular-nums;
   }
-  /* 閉じているときはチューナー本体と空き周波数の案内を隠す */
   .station-view__tuner.is-collapsed :deep(.tuner) {
     display: none;
   }
@@ -748,19 +1073,16 @@ onBeforeUnmount(() => {
     font-size: 12px;
     gap: 6px;
     padding: 6px 10px;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
   }
   .now__freq {
     margin-left: auto;
   }
   .thread-bar {
     padding: 5px 9px;
-    margin: 5px 0 6px;
+    margin: 4px 0 6px;
     font-size: 11px;
     gap: 6px;
-  }
-  .thread-bar__archive {
-    padding: 2px 6px;
   }
 }
 </style>

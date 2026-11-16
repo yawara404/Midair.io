@@ -7,9 +7,12 @@ import vue from '@vitejs/plugin-vue'
 function gaIdPlugin() {
   return {
     name: 'midair-ga-id',
-    transformIndexHtml(html) {
-      const gaId = process.env.VITE_GA_ID || ''
-      return html.replaceAll('%VITE_GA_ID%', gaId)
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        const gaId = process.env.VITE_GA_ID || ''
+        return html.replaceAll('%VITE_GA_ID%', gaId)
+      },
     },
   }
 }

@@ -1,7 +1,7 @@
 <template>
   <div class="timetable">
-    <div class="timetable__head">
-      <h2>番組表</h2>
+    <div class="timetable__head page-heading">
+      <div><p class="eyebrow">ON AIR SCHEDULE</p><h2>番組表</h2><p class="page-heading__description">気になる放送を見つけて、次のオンエアを楽しみに。</p></div>
       <label class="field">
         <span>日付（空欄で直近7日）</span>
         <input type="date" v-model="date" @change="load" />

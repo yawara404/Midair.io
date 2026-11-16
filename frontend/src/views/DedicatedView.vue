@@ -1,8 +1,8 @@
 <template>
   <div class="dedicated">
-    <div class="dedicated__head">
+    <div class="dedicated__head page-heading">
       <div>
-        <h2>専用局を申請する</h2>
+        <p class="eyebrow">YOUR OWN FREQUENCY</p><h2>専用局を申請する</h2>
         <p>承認されると、希望周波数が固定され24時間ノンストップで自動送出される専用局になります。</p>
       </div>
       <div class="dedicated__links">

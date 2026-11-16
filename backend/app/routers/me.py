@@ -155,3 +155,44 @@ async def my_sessions(
         data["frequency"] = station.frequency
         sessions.append(data)
     return {"success": True, "sessions": sessions}
+
+
+@router.get("/me/messages")
+async def my_messages(
+    limit: int = 50,
+    user: User = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """保有局に届いたメッセージまたは自分が投稿したメッセージを新しい順に返す。"""
+    limit = max(1, min(limit, 200))
+    station_ids = await _owned_station_ids(db, user)
+
+    # 保有局のメッセージ、または自分が投稿したメッセージ
+    cond = (
+        Message.station_id.in_(station_ids)
+        if station_ids
+        else Message.user_id == user.id
+    )
+    if station_ids:
+        from sqlalchemy import or_
+        cond = or_(Message.station_id.in_(station_ids), Message.user_id == user.id)
+
+    rows = (
+        await db.execute(
+            select(Message, Station)
+            .outerjoin(Station, Message.station_id == Station.id)
+            .where(cond)
+            .order_by(Message.id.desc())
+            .limit(limit)
+        )
+    ).all()
+
+    messages = []
+    for msg, station in rows:
+        data = msg.to_dict()
+        if station:
+            data["station_id"] = station.id
+            data["station_callsign"] = station.callsign
+            data["frequency"] = station.frequency
+        messages.append(data)
+    return {"success": True, "messages": messages}

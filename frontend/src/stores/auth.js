@@ -1,11 +1,18 @@
 // 軽量なAPIクライアント（JWTを自動付与）
 import { defineStore } from 'pinia'
-import { apiRoot } from '../api'
+import { apiRoot, getToken } from '../api'
+
+function readUser() {
+  try {
+    const user = JSON.parse(localStorage.getItem('midair_user') || 'null')
+    return user && typeof user === 'object' && !Array.isArray(user) && user.id ? user : null
+  } catch (_) { return null }
+}
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    token: localStorage.getItem('midair_token') || '',
-    user: JSON.parse(localStorage.getItem('midair_user') || 'null'),
+    token: getToken(),
+    user: readUser(),
   }),
   getters: {
     isLoggedIn: (state) => !!state.token,

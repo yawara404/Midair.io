@@ -1,11 +1,8 @@
 <template>
   <div class="fmap">
-    <!-- 直前の画面に戻る（履歴が無ければホームへ） -->
-    <div class="page-nav">
-      <button class="btn btn--ghost" @click="goBack">← 戻る</button>
-    </div>
-    <div class="fmap__head">
+    <div class="fmap__head page-heading">
       <div class="fmap__head-main">
+        <p class="eyebrow">FREQUENCY MAP</p>
         <h2>周波数マップ</h2>
         <p class="fmap__sub">
           76.0〜89.0MHz ・ 全{{ slots.length }}スロット ・
@@ -20,6 +17,7 @@
         <p v-if="autoOffText" class="fmap__note">⏱ {{ autoOffText }}</p>
       </div>
       <div class="fmap__legend">
+        <button class="btn btn--ghost" @click="goBack">← 戻る</button>
         <span class="lg lg--empty">EMPTY</span>
         <span class="lg lg--reserved">RESERVED</span>
         <span class="lg lg--live">LIVE</span>

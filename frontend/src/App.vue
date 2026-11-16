@@ -1,5 +1,6 @@
 <template>
   <div class="app-shell">
+    <a class="skip-link" href="#main-content">コンテンツへスキップ</a>
     <header class="app-nav">
       <!-- モバイル用ハンバーガーボタン（左上） -->
       <button
@@ -7,20 +8,22 @@
         :class="{ 'is-open': menuOpen }"
         type="button"
         aria-label="メニュー"
+        aria-controls="main-navigation"
         :aria-expanded="menuOpen ? 'true' : 'false'"
         @click.stop="menuOpen = !menuOpen"
       >
         <span></span><span></span><span></span>
       </button>
 
-      <router-link to="/" class="app-nav__brand">Midair<span>.io</span></router-link>
+      <router-link to="/" class="app-nav__brand" aria-label="Midair.io ホーム"><span class="brand-mark"><AppIcon name="radio" /></span>Midair<span class="brand-suffix">.io</span></router-link>
 
-      <nav class="app-nav__links" :class="{ 'is-open': menuOpen }" @click="menuOpen = false">
-        <router-link to="/" class="app-nav__home">ホーム</router-link>
-        <router-link to="/stations">周波数を探す</router-link>
-        <router-link to="/frequencies">周波数マップ</router-link>
-        <router-link to="/timetable">番組表</router-link>
-        <router-link to="/studio">スタジオ</router-link>
+      <nav id="main-navigation" aria-label="メインナビゲーション" class="app-nav__links" :class="{ 'is-open': menuOpen }" @click="menuOpen = false">
+        <router-link to="/" class="app-nav__home"><AppIcon name="home" />ホーム</router-link>
+        <router-link to="/stations"><AppIcon name="compass" />周波数を探す</router-link>
+        <router-link to="/frequencies"><AppIcon name="radio" />周波数マップ</router-link>
+        <router-link to="/timetable"><AppIcon name="calendar" />番組表</router-link>
+        <router-link to="/studio"><AppIcon name="mic" />スタジオ</router-link>
+        <router-link v-if="auth.isLoggedIn" to="/profile" class="app-nav__profile">マイページ</router-link>
         <router-link v-if="auth.isAdmin" to="/admin" class="app-nav__admin">管理</router-link>
       </nav>
       <div class="app-nav__auth">
@@ -153,8 +156,20 @@
         </div>
       </div>
     </header>
-    <main class="app-main">
-      <router-view />
+    <main id="main-content" tabindex="-1" class="app-main" :class="{ 'app-main--station': route.path.startsWith('/station/'), 'app-main--home': ['/', '/about', '/privacy', '/terms', '/sitemap'].includes(route.path) }">
+      <div v-if="appError" class="app-crash">
+        <h3>画面の読み込み中にエラーが発生しました</h3>
+        <p>{{ appError.message || '予期せぬエラーが発生しました' }}</p>
+        <div class="app-crash__actions">
+          <button class="btn btn--primary" type="button" @click="reloadApp">
+            再読み込み
+          </button>
+          <router-link to="/" class="btn btn--ghost" @click="appError = null">
+            ホームに戻る
+          </router-link>
+        </div>
+      </div>
+      <router-view v-else />
     </main>
 
     <!-- 操作の結果を伝える通知（右下・数秒で消える／タップでも閉じる） -->
@@ -163,14 +178,27 @@
 </template>
 
 <script setup>
-import { onMounted, onBeforeUnmount, ref, computed, watch } from 'vue'
+import { onMounted, onBeforeUnmount, ref, computed, watch, onErrorCaptured } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from './stores/auth'
 import { api } from './api'
 import ToastHost from './components/ToastHost.vue'
+import AppIcon from './components/AppIcon.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
+const appError = ref(null)
+
+onErrorCaptured((err) => {
+  console.error('[Midair.io App Error Captured]', err)
+  appError.value = err
+  return false
+})
+
+function reloadApp() {
+  appError.value = null
+  window.location.reload()
+}
 // モバイルのハンバーガーメニュー開閉
 const menuOpen = ref(false)
 // ヘルプメニュー開閉
@@ -232,7 +260,14 @@ watch([menuOpen, helpOpen], ([m, h]) => {
   if (m || h) document.addEventListener('click', onDocClick, true)
   else document.removeEventListener('click', onDocClick, true)
 })
-onBeforeUnmount(() => document.removeEventListener('click', onDocClick, true))
+function onEscape(e) {
+  if (e.key === 'Escape') { menuOpen.value = false; helpOpen.value = false }
+}
+onMounted(() => document.addEventListener('keydown', onEscape))
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick, true)
+  document.removeEventListener('keydown', onEscape)
+})
 
 onMounted(async () => {
   await auth.hydrateFromUrl()
@@ -253,431 +288,4 @@ onMounted(async () => {
 })
 </script>
 
-<style>
-:root {
-  --bg: #080808;
-  --panel: #101010;
-  --panel-deep: #0b0b0b;
-  --green: #ffffff;
-  --green-dim: #2a2a2a;
-  --amber: #e8e8e8;
-  --amber-dim: #1a1a1a;
-  --text: #e8e8e8;
-  --text-dim: #8a8a8a;
-  --line: #2a2a2a;
-  --line-strong: #555555;
-  --faint: #3f3f3f;
-  --red: #ffffff;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#app {
-  margin: 0;
-  padding: 0;
-  height: 100%;
-}
-
-body {
-  background-color: var(--bg);
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-  background-size: 40px 40px;
-  color: var(--text);
-  font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Osaka-Mono", Menlo, Consolas, monospace;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* 共通ボタン */
-.btn {
-  font-family: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  border: 1px solid var(--line-strong);
-  background: #0b0b0b;
-  color: var(--text);
-  padding: 8px 14px;
-  border-radius: 0;
-  letter-spacing: 0.02em;
-  transition: all 0.12s ease;
-  text-decoration: none;
-  display: inline-block;
-}
-.btn:hover:not(:disabled) {
-  background: var(--green);
-  color: #000;
-  border-color: var(--green);
-}
-.btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-.btn--primary {
-  background: var(--green);
-  border-color: var(--green);
-  color: #000;
-  font-weight: 700;
-}
-.btn--primary:hover:not(:disabled) {
-  background: #d6d6d6;
-  border-color: #d6d6d6;
-  color: #000;
-}
-.btn--amber {
-  background: var(--amber-dim);
-  border-color: var(--line-strong);
-  color: var(--green);
-  font-weight: 700;
-}
-.btn--amber:hover:not(:disabled) {
-  background: var(--green);
-  color: #000;
-}
-.btn--ghost {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--text-dim);
-}
-.btn--ghost:hover:not(:disabled) {
-  color: var(--green);
-  background: transparent;
-  border-color: var(--green);
-}
-
-/* ナビゲーション */
-.app-shell {
-  height: 100vh;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-.app-nav {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  padding: 14px 26px;
-  background: #0b0b0b;
-  border-bottom: 1px solid var(--line-strong);
-}
-.app-nav::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -5px;
-  height: 5px;
-  background-image: repeating-linear-gradient(45deg, #1c1c1c 0 6px, #0a0a0a 6px 12px);
-}
-.app-nav__brand {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 2px;
-  color: var(--green);
-  text-decoration: none;
-}
-.app-nav__brand span {
-  color: var(--text-dim);
-  font-weight: 400;
-}
-/* ハンバーガーボタン（モバイルのみ表示） */
-.app-nav__burger {
-  display: none;
-}
-.app-nav__links {
-  display: flex;
-  gap: 4px;
-}
-.app-nav__links a {
-  color: var(--text-dim);
-  text-decoration: none;
-  font-size: 13px;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  letter-spacing: 1px;
-}
-.app-nav__links a:hover {
-  color: var(--green);
-}
-.app-nav__links a.router-link-active {
-  color: var(--green);
-  border-color: var(--line-strong);
-  background: #111;
-}
-/* ホームは完全一致のときだけアクティブ（他のページで点灯しないように） */
-.app-nav__links a.app-nav__home.router-link-active {
-  color: var(--text-dim);
-  border-color: transparent;
-  background: transparent;
-}
-.app-nav__links a.app-nav__home.router-link-exact-active {
-  color: var(--green);
-  border-color: var(--line-strong);
-  background: #111;
-}
-.app-nav__auth {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.app-nav__user {
-  color: var(--green);
-  font-size: 13px;
-  text-decoration: none;
-  border-bottom: 1px dotted transparent;
-}
-.app-nav__user:hover {
-  border-bottom-color: var(--green);
-}
-.app-nav__user.router-link-active {
-  border-bottom-color: var(--green);
-}
-
-/* ===== ヘルプメニュー（右上） ===== */
-.app-nav__help {
-  position: relative;
-  flex-shrink: 0;
-}
-.app-nav__help-btn {
-  width: 34px;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-dim);
-  background: transparent;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.app-nav__help-btn:hover,
-.app-nav__help.is-open .app-nav__help-btn {
-  color: #000;
-  background: var(--green);
-  border-color: var(--green);
-}
-.help {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  width: min(420px, calc(100vw - 24px));
-  max-height: 76vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  background: var(--panel);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
-  z-index: 80;
-}
-.help::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background-image: repeating-linear-gradient(45deg, #1c1c1c 0 6px, #0a0a0a 6px 12px);
-}
-.help__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line-strong);
-  color: var(--green);
-  font-size: 14px;
-  letter-spacing: 1px;
-}
-.help__close {
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  font-size: 14px;
-  cursor: pointer;
-  padding: 0 4px;
-}
-.help__close:hover {
-  color: var(--green);
-}
-.help__body {
-  padding: 12px 14px 16px;
-}
-.help__sec {
-  margin-bottom: 14px;
-}
-.help__sec h4 {
-  margin: 0 0 6px;
-  font-size: 12px;
-  letter-spacing: 1px;
-  color: var(--green);
-  border-left: 2px solid var(--green);
-  padding-left: 8px;
-}
-.help__sec ul {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.help__sec li {
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--text-dim);
-}
-.help__sec li b {
-  color: var(--text);
-}
-.help__foot {
-  margin: 4px 0 0;
-  padding-top: 10px;
-  border-top: 1px dashed var(--line-strong);
-  font-size: 10px;
-  letter-spacing: 1px;
-  color: var(--faint);
-  text-align: center;
-}
-
-.app-main {
-  flex: 1;
-  min-height: 0;
-  padding: 22px 26px;
-  overflow-y: auto;
-}
-
-/* ===== モバイル最適化 ===== */
-@media (max-width: 900px) {
-  .app-nav {
-    flex-wrap: nowrap;
-    gap: 8px;
-    padding: 10px 12px;
-  }
-  .app-nav__brand {
-    font-size: 18px;
-    padding: 6px 0;
-  }
-  .app-nav__auth {
-    margin-left: auto;
-    gap: 6px;
-  }
-  .app-nav__user {
-    padding: 8px 4px;
-    font-size: 13px;
-  }
-  .app-nav__auth .btn {
-    min-height: 36px;
-    padding: 8px 12px;
-  }
-  .app-nav__help-btn {
-    width: 36px;
-    height: 36px;
-  }
-
-  /* ハンバーガーボタン（左上） */
-  .app-nav__burger {
-    display: inline-flex;
-    flex-shrink: 0;
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-    width: 40px;
-    height: 34px;
-    padding: 0 9px;
-    background: transparent;
-    border: 1px solid var(--line-strong);
-    cursor: pointer;
-  }
-  .app-nav__burger span {
-    display: block;
-    height: 2px;
-    background: var(--green);
-    transition: transform 0.15s ease, opacity 0.15s ease;
-  }
-  .app-nav__burger.is-open span:nth-child(1) {
-    transform: translateY(6px) rotate(45deg);
-  }
-  .app-nav__burger.is-open span:nth-child(2) {
-    opacity: 0;
-  }
-  .app-nav__burger.is-open span:nth-child(3) {
-    transform: translateY(-6px) rotate(-45deg);
-  }
-
-  /* ナビはドロップダウンで格納 */
-  .app-nav__links {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    z-index: 50;
-    display: none;
-    flex-direction: column;
-    gap: 0;
-    margin: 0;
-    padding: 4px 0;
-    background: #0b0b0b;
-    border-bottom: 1px solid var(--line-strong);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.6);
-  }
-  .app-nav__links.is-open {
-    display: flex;
-  }
-  .app-nav__links a {
-    padding: 12px 18px;
-    border: none;
-    border-bottom: 1px solid var(--line);
-    font-size: 14px;
-  }
-  .app-nav__links a:last-child {
-    border-bottom: none;
-  }
-  .app-nav__links a.router-link-active {
-    background: #151515;
-  }
-  .app-nav__links a.app-nav__home.router-link-active {
-    color: var(--text-dim);
-    background: transparent;
-  }
-  .app-nav__links a.app-nav__home.router-link-exact-active {
-    color: var(--green);
-    background: #151515;
-  }
-
-  .app-main {
-    padding: 10px 12px;
-  }
-}
-@media (max-width: 520px) {
-  .app-nav {
-    gap: 8px;
-    padding: 10px;
-  }
-  .app-nav__brand {
-    font-size: 16px;
-    letter-spacing: 1px;
-  }
-  .app-nav__links a {
-    font-size: 13px;
-    letter-spacing: 0.3px;
-    padding: 11px 16px;
-  }
-  .app-main {
-    padding: 8px;
-  }
-  .btn {
-    font-size: 12px;
-    padding: 7px 10px;
-  }
-}
-</style>
+<style src="./styles/theme.css"></style>

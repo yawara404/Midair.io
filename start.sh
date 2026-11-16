@@ -30,6 +30,8 @@ BACKEND_HOST="127.0.0.1"
 BACKEND_PORT="8000"
 FRONTEND_PORT="8090"
 TUNNEL_NAME="midair"
+BACKEND_LAUNCHD_LABEL="io.midair.backend"
+BACKEND_LAUNCHD_PLIST="${HOME}/Library/LaunchAgents/${BACKEND_LAUNCHD_LABEL}.plist"
 
 # --- 公開URL（Cloudflare Tunnel が受ける） ---------------------------------
 # 公開ホスト名は固定。サブパスを維持するか（vocaloid.hz 方式）ルート直下で
@@ -45,8 +47,8 @@ ROOT_PATH="${PUBLIC_PREFIX}"
 
 # 既存プロセス検出・停止用のパターン（他サービスを巻き込まないよう具体的に指定）
 PATTERNS=(
-  "uvicorn app.main:app"
-  "serve_frontend.py"
+  "${VENV_DIR}/bin/uvicorn app.main:app"
+  "${SCRIPT_DIR}/serve_frontend.py"
   "cloudflared tunnel run ${TUNNEL_NAME}"
 )
 
@@ -69,6 +71,11 @@ find_pids() {
 
 stop_all() {
   local quiet="${1:-}" pattern pids pid killed=0
+  # launchd 管理中のバックエンドは kill だけでは即座に再起動する。
+  if [ -f "$BACKEND_LAUNCHD_PLIST" ] && launchctl print "gui/$(id -u)/${BACKEND_LAUNCHD_LABEL}" >/dev/null 2>&1; then
+    launchctl bootout "gui/$(id -u)/${BACKEND_LAUNCHD_LABEL}" 2>/dev/null || true
+    killed=1
+  fi
   for pattern in "${PATTERNS[@]}"; do
     pids="$(find_pids "$pattern")"
     if [ -z "$pids" ]; then
@@ -170,7 +177,13 @@ build_frontend_if_needed() {
   # ビルド済みかを確認し、違えば（未ビルド・方式切替後）作り直す。
   local index="${SCRIPT_DIR}/frontend/dist/index.html"
   if [ -f "$index" ] && grep -qF "src=\"${PUBLIC_PREFIX}/assets/" "$index"; then
-    return 0
+    # Rebuild when the UI or build configuration changed, even if the base is identical.
+    local newer
+    newer="$(find "${SCRIPT_DIR}/frontend/src" "${SCRIPT_DIR}/frontend/public" \
+      "${SCRIPT_DIR}/frontend/index.html" "${SCRIPT_DIR}/frontend/package.json" \
+      "${SCRIPT_DIR}/frontend/package-lock.json" "${SCRIPT_DIR}/frontend/vite.config.js" \
+      -type f -newer "$index" -print -quit)"
+    if [ -z "$newer" ]; then return 0; fi
   fi
   need_cmd npm
   log "フロントをビルドします (BASE_PATH=${PUBLIC_PREFIX}/)"
@@ -179,6 +192,10 @@ build_frontend_if_needed() {
 
 start_backend() {
   log "バックエンドを起動します (http://${BACKEND_HOST}:${BACKEND_PORT})"
+  if [ -f "$BACKEND_LAUNCHD_PLIST" ]; then
+    launchctl bootstrap "gui/$(id -u)" "$BACKEND_LAUNCHD_PLIST"
+    return
+  fi
   (
     cd "$BACKEND_DIR"
     nohup "$VENV_DIR/bin/uvicorn" app.main:app \

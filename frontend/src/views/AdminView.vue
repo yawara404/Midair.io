@@ -1,8 +1,8 @@
 <template>
   <div class="admin">
-    <div class="admin__head">
+    <div class="admin__head page-heading">
       <div>
-        <h2>管理者 — 専用局の申請審査</h2>
+        <p class="eyebrow">STATION MANAGEMENT</p><h2>管理者 — 専用局の申請審査</h2>
         <p>専用局（24時間常設）の開設申請を承認・却下します。</p>
       </div>
       <button class="btn btn--ghost" @click="load">↻ 更新</button>
