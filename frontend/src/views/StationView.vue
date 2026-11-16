@@ -1167,4 +1167,24 @@ onBeforeUnmount(() => {
   .station-view__tuner { min-height: min-content; }
   .station-view__tuner-toggle { flex-shrink: 0; }
 }
+/* Give conversation its own height; optional tools must never squeeze it. */
+@media (max-width: 1080px) {
+  .station-view .station-view__stream { height: auto; min-height: 0; max-height: none; }
+  .station-view :deep(.chat) { flex: 0 0 auto; height: clamp(340px, calc(100dvh - 360px), 680px); min-height: 340px; }
+  .station-view :deep(.input) { flex: 0 0 auto; gap: 4px; }
+  .station-view .thread-bar__title { display: none; }
+}
+@media (max-width: 600px) {
+  .station-view .now { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px 8px; }
+  .station-view .now__dot { display: none; }
+  .station-view .now__callsign { grid-column: 1 / 4; grid-row: 1; }
+  .station-view .now__freq { grid-column: 4; grid-row: 1; }
+  .station-view .now__listeners { grid-column: 1; grid-row: 2; margin: 0; }
+  .station-view .now__fav-songs-btn { grid-column: 2; grid-row: 2; }
+  .station-view .now__share { grid-column: 3; grid-row: 2; }
+  .station-view .now__fav { grid-column: 4; grid-row: 2; }
+  .station-view .now__bot { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+  .station-view .thread-bar { margin: 8px 0; padding: 7px 10px; }
+  .station-view :deep(.input__field) { font-size: 16px; } /* Prevent iOS focus zoom. */
+}
 </style>

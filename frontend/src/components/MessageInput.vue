@@ -17,6 +17,8 @@
       </button>
     </form>
 
+    <button class="input__tools-toggle" type="button" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">{{ toolsOpen ? 'リクエスト・DJを閉じる ▴' : '♪ 曲のリクエスト・DJ ▾' }}</button>
+    <div class="input__extras" :class="{ 'is-open': toolsOpen }">
     <!-- リクエスト入力欄 -->
     <div class="input__row">
       <div class="input__yt-wrap">
@@ -66,11 +68,12 @@
     <p v-if="!broadcaster" class="input__hint input__hint--sub">
       リクエストは掲示板への投稿になります（曲の切り替えは開局者・管理者のみ）
     </p>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 
 const props = defineProps({
   disabled: { type: Boolean, default: false },
@@ -78,6 +81,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['send', 'request-youtube', 'call-dj'])
 
+const toolsOpen = ref(false)
 const text = ref('')
 const youtube = ref('')
 const chatField = ref(null)
@@ -121,10 +125,11 @@ function callDj() {
 // 外部からリクエスト曲を代入してフォーカスする（PlayLogやお気に入りから利用）
 function setRequestUrl(url, autoSubmit = false) {
   youtube.value = url
+  toolsOpen.value = true
   if (autoSubmit) {
     request()
-  } else if (ytField.value) {
-    ytField.value.focus()
+  } else {
+    nextTick(() => ytField.value?.focus())
   }
 }
 
@@ -260,5 +265,11 @@ defineExpose({
   .input__btn-dj {
     flex: 1;
   }
+}
+.input__extras { display: flex; flex-direction: column; gap: 8px; }
+.input__tools-toggle { display: none; }
+@media (max-width: 1080px) {
+  .input__tools-toggle { display: block; align-self: flex-start; min-height: 30px; padding: 4px 0; background: none; border: 0; color: var(--text-dim); font-size: 11px; }
+  .input__extras:not(.is-open) { display: none; }
 }
 </style>
