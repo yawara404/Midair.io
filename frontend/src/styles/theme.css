@@ -33,26 +33,26 @@ button, input, select, textarea { accent-color: var(--green); }
 .app-shell { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
 .skip-link { position: fixed; top: -100px; left: 16px; padding: 12px 20px; background: var(--green); color: #111111; z-index: 200; }
 .skip-link:focus { top: 12px; }
-.app-nav { position: relative; z-index: 40; display: flex; align-items: center; gap: 28px; min-height: 76px; padding: 14px 32px; border-bottom: 1px solid var(--line); background: #151515; flex-shrink: 0; }
-.app-nav__brand { display: inline-flex; align-items: center; gap: 9px; color: var(--text); font-size: 23px; font-weight: 750; letter-spacing: -.8px; text-decoration: none; white-space: nowrap; }
-.brand-mark { width: 34px; height: 34px; background: var(--green); color: #191919; border-radius: 4px; display: grid; place-items: center; margin-right: 2px; }
-.brand-mark .app-icon { width: 23px; height: 23px; }
+.app-nav { position: relative; z-index: 40; display: flex; align-items: center; gap: 20px; min-height: 60px; padding: 8px 24px; border-bottom: 1px solid var(--line); background: #151515; flex-shrink: 0; }
+.app-nav__brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 21px; font-weight: 750; letter-spacing: -.8px; text-decoration: none; white-space: nowrap; }
+.brand-mark { width: 30px; height: 30px; background: var(--green); color: #191919; border-radius: 4px; display: grid; place-items: center; margin-right: 2px; }
+.brand-mark .app-icon { width: 20px; height: 20px; }
 .app-nav__brand .brand-suffix { color: var(--green); margin-left: -9px; }
 .app-nav__links { display: flex; gap: 3px; align-items: center; margin: 0 auto; }
-.app-nav__links a { display: flex; align-items: center; gap: 7px; padding: 10px 12px; color: var(--text-dim); border-radius: 3px; text-decoration: none; font-size: 12px; transition: color .2s, background .2s; white-space: nowrap; }
+.app-nav__links a { display: flex; align-items: center; gap: 7px; padding: 8px 10px; color: var(--text-dim); border-radius: 3px; text-decoration: none; font-size: 12px; transition: color .2s, background .2s; white-space: nowrap; }
 .app-nav__links .app-icon { width: 17px; height: 17px; }
 .app-nav__links a:hover { color: var(--text); background: #252525; }
 .app-nav__links a.router-link-active { color: var(--green); background: #d4d4d40d; }
 .app-nav__links .app-nav__home.router-link-active:not(.router-link-exact-active) { color: var(--text-dim); background: transparent; }
 .app-nav__auth { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-.app-nav__auth .btn { min-height: 36px; padding: 8px 16px; white-space: nowrap; }
+.app-nav__auth .btn { min-height: 32px; padding: 6px 12px; white-space: nowrap; }
 .app-nav__user { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; font-size: 12px; }
 .app-nav__burger { display: none; }
 .app-nav__help { position: relative; }
-.app-nav__help-btn { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--text-dim); background: none; font-weight: 600; }
+.app-nav__help-btn { display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--text-dim); background: none; font-weight: 600; }
 .app-nav__help-btn:hover { border-color: var(--green); color: var(--green); }
 .app-main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 36px clamp(20px, 4vw, 64px); display: flex; flex-direction: column; scrollbar-gutter: stable; }
-.app-main > * { width: 100%; max-width: 1440px; margin-left: auto; margin-right: auto; }
+.app-main > * { width: 100%; max-width: 1680px; margin-left: auto; margin-right: auto; }
 .app-main--station { padding: 20px; }
 .btn { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: 3px; padding: 10px 16px; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--text); background: var(--panel); text-decoration: none; line-height: 1.4; transition: background .18s, border-color .18s, color .18s; }
 .btn:hover:not(:disabled) { border-color: var(--green); color: var(--green); background: #252525; }
@@ -110,22 +110,24 @@ button, input, select, textarea { accent-color: var(--green); }
 .app-shell .info-modal__panel { border-radius: 5px; }
 @media (min-width: 1081px) {
   .app-shell .station-view__grid { grid-template-columns: 244px minmax(280px, 1fr) 310px; }
+  /* 局画面は広いモニターで表示領域を最大限使う */
+  .app-main--station > * { max-width: 1920px; }
 }
 @media (max-width: 1180px) {
-  .app-nav { gap: 16px; padding: 14px 22px; }
-  .app-nav__links a { padding: 9px; font-size: 11px; gap: 5px; }
+  .app-nav { gap: 14px; padding: 8px 18px; }
+  .app-nav__links a { padding: 8px; font-size: 11px; gap: 5px; }
   .app-nav__links .app-icon { width: 15px; }
-  .app-nav__brand { font-size: 21px; }
+  .app-nav__brand { font-size: 20px; }
   .station-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 960px) {
-  .app-nav { min-height: 66px; padding: 12px 20px; gap: 14px; }
+  .app-nav { min-height: 56px; padding: 8px 18px; gap: 12px; }
   .app-nav__burger { display: flex; flex-direction: column; justify-content: center; gap: 4px; width: 34px; height: 36px; padding: 8px; color: var(--text); border: 1px solid var(--line); border-radius: 3px; background: transparent; }
   .app-nav__burger span { height: 1.5px; width: 100%; background: currentColor; transition: transform .2s; }
   .app-nav__burger.is-open span:nth-child(1) { transform: translateY(5.5px) rotate(45deg); }
   .app-nav__burger.is-open span:nth-child(2) { opacity: 0; }
   .app-nav__burger.is-open span:nth-child(3) { transform: translateY(-5.5px) rotate(-45deg); }
-  .app-nav__links { display: none; position: absolute; top: 100%; left: 0; right: 0; padding: 12px 20px; background: #1b1b1b; border-bottom: 1px solid var(--line); box-shadow: 0 16px 30px #00000066; }
+  .app-nav__links { display: none; position: absolute; top: 100%; left: 0; right: 0; padding: 10px 18px; background: #1b1b1b; border-bottom: 1px solid var(--line); box-shadow: 0 16px 30px #00000066; }
   .app-nav__links.is-open { display: flex; flex-direction: column; align-items: stretch; }
   .app-nav__links a { padding: 13px 16px; font-size: 13px; gap: 12px; }
   .app-nav__links .app-icon { width: 19px; }
@@ -134,15 +136,15 @@ button, input, select, textarea { accent-color: var(--green); }
 }
 @media (max-width: 700px) { .station-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
 @media (max-width: 520px) {
-  .app-nav { padding: 12px 14px; gap: 10px; }
-  .app-nav__brand { font-size: 20px; gap: 7px; }
-  .brand-mark { width: 29px; height: 29px; border-radius: 3px; }
-  .brand-mark .app-icon { width: 20px; }
+  .app-nav { padding: 8px 14px; gap: 10px; }
+  .app-nav__brand { font-size: 19px; gap: 7px; }
+  .brand-mark { width: 27px; height: 27px; border-radius: 3px; }
+  .brand-mark .app-icon { width: 18px; }
   .app-nav__brand .brand-suffix { margin-left: -7px; }
   .app-nav__auth { gap: 6px; }
-  .app-nav__auth .btn { font-size: 11px; padding: 8px 10px; }
+  .app-nav__auth .btn { font-size: 11px; padding: 6px 9px; }
   .app-nav__user { max-width: 66px; font-size: 11px; }
-  .app-nav__help-btn { width: 26px; height: 26px; }
+  .app-nav__help-btn { width: 24px; height: 24px; }
   .app-main { padding: 26px 18px; scrollbar-gutter: auto; }
   .app-main--station { padding: 10px; }
   .section-heading h2 { font-size: 18px; }
@@ -165,8 +167,8 @@ button, input, select, textarea { accent-color: var(--green); }
 
 /* Shared page rhythm, based on the listening screen on the home page. */
 :root {
-  --nav-height: 76px;
-  --page-inline: clamp(20px, 4vw, 64px);
+  --nav-height: 60px;
+  --page-inline: clamp(16px, 3vw, 48px);
   --page-block: 20px;
   --section-gap: 24px;
   --panel-padding: 20px;
@@ -195,7 +197,7 @@ button, input, select, textarea { accent-color: var(--green); }
 .app-shell .app-main .dedicated-block__head { margin-bottom: var(--section-gap); }
 .app-shell .app-main .site-footer { margin-top: 36px; padding-top: 24px; }
 @media (max-width: 960px) {
-  :root { --nav-height: 66px; --page-inline: 24px; }
+  :root { --nav-height: 56px; --page-inline: 24px; }
 }
 @media (max-width: 600px) {
   :root { --page-inline: 18px; --section-gap: 20px; --panel-padding: 16px; --grid-gap: 18px; --page-title: 23px; }

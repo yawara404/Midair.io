@@ -114,7 +114,11 @@
           >🎙 DJ設定</button>
         </div>
 
-        <div v-if="!connected && currentStation" class="connection-note" role="status">チャットに接続していません。<button type="button" @click="connect(currentStation.id)">再接続する</button></div>
+        <div v-if="!connected && currentStation" class="connection-note" role="status">
+          <template v-if="connecting || reconnectScheduled">チャットに再接続しています…</template>
+          <template v-else>チャットに接続していません。</template>
+          <button type="button" @click="connect(currentStation.id)">今すぐ再接続</button>
+        </div>
         <ChatStream
           :messages="messages"
           :my-handle="handle"
@@ -143,15 +147,18 @@
           @track-info="onTrackInfo"
           @fav="onPlayerFav"
         />
-        <div class="station-view__history-grid">
         <PlayLog
+          ref="playLogRef"
           :station-id="currentStation ? currentStation.id : null"
           :latest="latestTrack"
           :reload-key="trackReloadKey"
+          :candidates="lotteryCandidates"
+          :winner="lotteryWinner"
+          :lottery-error="lotteryError"
           @select-request="onRequestFromItem"
+          @reload-lottery="loadLottery"
+          @tracks="onTracksLoaded"
         />
-        <LotteryCandidates :candidates="lotteryCandidates" :winner="lotteryWinner" :error="lotteryError" @reload="loadLottery" />
-        </div>
       </div>
     </div>
 
@@ -225,11 +232,11 @@ import ChatStream from '../components/ChatStream.vue'
 import MessageInput from '../components/MessageInput.vue'
 import RadioPlayer from '../components/RadioPlayer.vue'
 import PlayLog from '../components/PlayLog.vue'
-import LotteryCandidates from '../components/LotteryCandidates.vue'
 import DjModal from '../components/DjModal.vue'
 import MarqueeText from '../components/MarqueeText.vue'
 import { api, getToken, wsHost, wsPath } from '../api'
 import { trackEvent } from '../analytics'
+import { applyNowPlayingMeta, canonicalUrl } from '../seo'
 import { toastOk, toastInfo, toastError } from '../toast'
 import { useAuthStore } from '../stores/auth'
 import { useSongFavoritesStore } from '../stores/songFavorites'
@@ -264,6 +271,7 @@ const currentTrackTitle = ref('')
 // Refs
 const messageInputRef = ref(null)
 const radioPlayerRef = ref(null)
+const playLogRef = ref(null)
 const sideEl = ref(null)
 
 // モーダル
@@ -314,6 +322,13 @@ function onDjSettingsSaved(station) {
 
 const tunerOpen = ref(false)
 let socket = null
+let reconnectTimer = null
+let reconnectAttempt = 0
+let activeStationId = null
+let connectedOnce = false
+let manualClose = false
+const connecting = ref(false)
+const reconnectScheduled = ref(false)
 
 const currentStation = computed(
   () => stations.value.find((s) => Math.abs(s.frequency - frequency.value) < 0.05) || null
@@ -338,21 +353,95 @@ function wsUrl(stationId) {
   return `${proto}://${wsHost()}${wsPath()}/${stationId}${qs}`
 }
 
-function connect(stationId) {
+function clearReconnect() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+  reconnectScheduled.value = false
+}
+
+// 切断されたら自動で再接続する（1s→2s→4s…最大15s）。
+// オフラインの間は待機し、オンライン復帰時にすぐつなぎ直す。
+function scheduleReconnect() {
+  if (manualClose || !activeStationId) return
+  clearReconnect()
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    reconnectScheduled.value = true
+    return
+  }
+  reconnectScheduled.value = true
+  const delay = Math.min(1000 * 2 ** reconnectAttempt, 15000)
+  reconnectAttempt += 1
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null
+    if (manualClose || !activeStationId) return
+    connect(activeStationId, true)
+  }, delay)
+}
+
+function onOnline() {
+  if (!activeStationId || manualClose || connected.value) return
+  clearReconnect()
+  connect(activeStationId, true)
+}
+
+// スマホのスリープ復帰など、タブが再表示されたときもつなぎ直す
+function onVisibilityChange() {
+  if (!document.hidden) onOnline()
+}
+
+function connect(stationId, isRetry = false) {
+  manualClose = false
+  const changed = activeStationId !== stationId
+  if (changed) {
+    reconnectAttempt = 0
+    connectedOnce = false
+  }
+  activeStationId = stationId
+  clearReconnect()
   if (socket) {
+    socket.onopen = null
     socket.onclose = null
     socket.onmessage = null
-    socket.close()
+    socket.onerror = null
+    try {
+      socket.close()
+    } catch (e) {}
+    socket = null
   }
   connected.value = false
-  socket = new WebSocket(wsUrl(stationId))
-  socket.onopen = () => {
+  connecting.value = true
+  const ws = new WebSocket(wsUrl(stationId))
+  socket = ws
+  ws.onopen = () => {
+    if (socket !== ws) return
     connected.value = true
+    connecting.value = false
+    reconnectScheduled.value = false
+    reconnectAttempt = 0
+    // 再接続時は、切断中に流れたチャットを取りこぼさないよう読み直す
+    if (isRetry || connectedOnce) loadThread(stationId)
+    connectedOnce = true
   }
-  socket.onclose = () => {
+  ws.onclose = (event) => {
+    if (socket !== ws) return
     connected.value = false
+    connecting.value = false
+    // 局が存在しない（4404）場合は再接続しない
+    if (event && event.code === 4404) return
+    // onerror で既に予約済みなら二重に増やさない
+    if (reconnectTimer) return
+    scheduleReconnect()
   }
-  socket.onmessage = (event) => {
+  ws.onerror = () => {
+    if (socket !== ws) return
+    connecting.value = false
+    // onclose が来ない環境もあるため、未接続なら再接続を予約する
+    if (!connected.value) scheduleReconnect()
+  }
+  ws.onmessage = (event) => {
+    if (socket !== ws) return
     let data
     try {
       data = JSON.parse(event.data)
@@ -374,6 +463,8 @@ function handleEvent(data) {
       break
     case 'lottery_entered':
       toastOk('抽選候補に追加しました')
+      // 追加できたことがすぐ分かるよう「抽選候補」タブを開く
+      playLogRef.value?.showLottery?.()
       break
     case 'welcome':
       lotteryCandidates.value = data.candidates || []
@@ -383,6 +474,10 @@ function handleEvent(data) {
       if (data.track) {
         track.value = { videoId: data.track.youtube_video_id, startedAt: data.track.playback_started_at }
       }
+      syncNowPlayingMeta({
+        videoId: data.track ? data.track.youtube_video_id : '',
+        title: data.track ? data.track.title : '',
+      })
       break
     case 'message':
       messages.value.push(data)
@@ -414,17 +509,20 @@ function handleEvent(data) {
       } else {
         trackReloadKey.value += 1
       }
+      syncNowPlayingMeta({ videoId: data.youtube_video_id, title: data.track ? data.track.title : '' })
       break
     case 'live_update':
       if (currentStation.value) {
         currentStation.value.is_live = data.is_live
         if (data.status) currentStation.value.status = data.status
       }
+      syncNowPlayingMeta({ videoId: playerTrack.value.videoId, title: currentTrackTitle.value })
       break
     case 'frequency_status':
       if (currentStation.value && Math.abs(currentStation.value.frequency - data.frequency) < 0.05) {
         currentStation.value.status = data.status
         currentStation.value.is_live = data.status === 'live'
+        syncNowPlayingMeta({ videoId: playerTrack.value.videoId, title: currentTrackTitle.value })
       }
       break
     case 'error':
@@ -445,8 +543,7 @@ async function loadThread(stationId) {
     maxPosts.value = res.max_posts || 1000
     messages.value = res.messages || []
   } catch (e) {
-    thread.value = null
-    messages.value = []
+    // 通信が一時的に失敗しても、表示中のメッセージは消さない
   }
 }
 
@@ -497,6 +594,9 @@ function tuneTo(station) {
   listenerCount.value = station.listener_count || 0
   track.value = { videoId: station.current_youtube_id, startedAt: station.playback_started_at }
   currentTrackTitle.value = ''
+  syncNowPlayingMeta({ videoId: station.status === 'off_air' ? '' : station.current_youtube_id })
+  messages.value = []
+  thread.value = null
   loadThread(station.id)
   connect(station.id)
   refreshFavorite()
@@ -548,11 +648,55 @@ function requestAndCloseFav(videoId) {
   favModalOpen.value = false
 }
 
+// 同じ曲の間は、先に取得できたタイトル・アーティストを保持する
+// （WebSocket の welcome / track_update がタイトル無しで届いても消さない）
+let metaVideoId = ''
+let metaTitle = ''
+let metaAuthor = ''
+
+// Now Playing（再生中の曲）に合わせて OGP / Twitterカードを更新する。
+// Kiite Cafe の「なうぷれ」と同じく、YouTube のサムネイルをプレビュー画像に使う。
+function syncNowPlayingMeta(info = {}) {
+  const s = currentStation.value
+  const offAir = !s || s.status === 'off_air'
+  const videoId = offAir ? '' : (info.videoId || s.current_youtube_id || '')
+  if (videoId !== metaVideoId) {
+    metaVideoId = videoId
+    metaTitle = ''
+    metaAuthor = ''
+  }
+  if (info.title) metaTitle = info.title
+  if (info.author) metaAuthor = info.author
+  applyNowPlayingMeta({
+    title: metaTitle,
+    author: metaAuthor,
+    videoId,
+    callsign: s ? s.callsign : '',
+    frequency: s ? `${s.frequency.toFixed(1)}MHz` : '',
+    url: canonicalUrl(route.path),
+  })
+}
+
+// PlayLog が取得した再生ログの最新曲を OGP / ページタイトルへ反映する
+// （曲名のためのAPIを別途呼ばず、再生ログの取得結果を再利用する）
+function onTracksLoaded(list) {
+  const t = (list || [])[0]
+  if (!t || !t.youtube_id) return
+  if (currentStation.value && currentStation.value.status === 'off_air') return
+  if (track.value.videoId && t.youtube_id !== track.value.videoId) return
+  if (!currentTrackTitle.value && t.title) {
+    currentTrackTitle.value = t.title
+    updatePageTitle()
+  }
+  syncNowPlayingMeta({ videoId: t.youtube_id, title: t.title || '' })
+}
+
 // RadioPlayer からの曲情報通知
 function onTrackInfo(info) {
   if (!info) return
   currentTrackTitle.value = info.title || ''
   updatePageTitle()
+  syncNowPlayingMeta(info)
 }
 
 // ページのタイトルを Kiite Cafe スタイルで更新
@@ -665,11 +809,26 @@ watch(
 )
 
 function closeFavorites(event) { if (event.key === 'Escape') favModalOpen.value = false }
-onMounted(() => { loadStations(); document.addEventListener('keydown', closeFavorites) })
+onMounted(() => {
+  loadStations()
+  document.addEventListener('keydown', closeFavorites)
+  window.addEventListener('online', onOnline)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
 onBeforeUnmount(() => {
+  manualClose = true
+  clearReconnect()
   document.removeEventListener('keydown', closeFavorites)
-  if (socket) socket.close()
+  window.removeEventListener('online', onOnline)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  if (socket) {
+    socket.onclose = null
+    try {
+      socket.close()
+    } catch (e) {}
+  }
   document.title = 'Midair.io'
+  applyNowPlayingMeta()
 })
 </script>
 
@@ -715,6 +874,10 @@ onBeforeUnmount(() => {
   gap: 12px;
   min-height: 0;
   overflow-y: auto;
+}
+/* プレイヤーは縮めず、再生ログ側が残りの高さを埋める（ログが狭くならないように） */
+.station-view__side > :deep(.player) {
+  flex-shrink: 0;
 }
 .station-view :deep(.tuner) {
   min-height: 0;
@@ -992,8 +1155,8 @@ onBeforeUnmount(() => {
     gap: 10px;
   }
   .station-view__stream {
-    height: calc(100vh - 118px);
-    height: calc(100dvh - 118px);
+    height: calc(100vh - var(--nav-height) - 58px);
+    height: calc(100dvh - var(--nav-height) - 58px);
     min-height: 500px;
     max-height: 1200px;
   }
@@ -1162,13 +1325,17 @@ onBeforeUnmount(() => {
 .station-view :deep(.player__box), .station-view :deep(.player__track-info) { border-color: var(--line); border-radius: 4px; }
 .station-view :deep(.player__tag) { font-size: 9px; letter-spacing: 1.5px; }
 .station-view :deep(.player__static-note) { color: var(--text-dim); line-height: 1.8; }
-.station-view :deep(.playlog) { overflow: hidden; }
+.station-view :deep(.playlog) { flex: 1; min-height: 240px; overflow: hidden; }
 .station-view :deep(.playlog__head) { padding: 10px 12px; border-color: var(--line); gap: 8px; flex-wrap: wrap; }
-.station-view :deep(.playlog__tab) { font-size: 11px; padding: 7px 4px; }
+.station-view :deep(.playlog__tabs) { flex-wrap: wrap; }
+.station-view :deep(.playlog__tab) { font-size: 12px; padding: 8px 6px; }
+.station-view :deep(.playlog__toggle) { font-size: 11px; padding: 4px 10px; }
+.station-view :deep(.playlog__body) { flex: 1; min-height: 0; max-height: none; }
 .station-view :deep(.playlog__item) { padding: 12px; gap: 10px; }
 .station-view :deep(.playlog__item-main) { gap: 5px; }
-.station-view :deep(.playlog__track-title) { font-size: 12px; line-height: 1.6; }
-.station-view :deep(.playlog__time) { font-size: 10px; color: var(--faint); }
+.station-view :deep(.playlog__track-title) { font-size: 13px; line-height: 1.6; }
+.station-view :deep(.playlog__time) { font-size: 11px; color: var(--faint); }
+.station-view :deep(.playlog__empty) { padding: 24px 12px; font-size: 12.5px; }
 .station-view .fav-modal__panel { border-radius: var(--station-radius); overflow: hidden; }
 @media (min-width: 1081px) {
   .station-view .station-view__grid { grid-template-columns: minmax(220px, .72fr) minmax(360px, 1.8fr) minmax(280px, .9fr); }
@@ -1194,12 +1361,22 @@ onBeforeUnmount(() => {
   .station-view .station-view__grid { flex: 0 0 auto; grid-auto-rows: auto; align-content: start; }
   .station-view__tuner { min-height: min-content; }
   .station-view__tuner-toggle { flex-shrink: 0; }
+  .station-view__side > :deep(.playlog) { flex: 0 0 auto; min-height: 0; }
+  .station-view :deep(.playlog__body) { max-height: 420px; }
 }
 /* Give conversation its own height; optional tools must never squeeze it. */
 @media (max-width: 1080px) {
-  .station-view .station-view__stream { height: auto; min-height: 0; max-height: none; }
-  .station-view :deep(.chat) { flex: 0 0 auto; height: clamp(340px, calc(100dvh - 360px), 680px); min-height: 340px; }
-  .station-view :deep(.input) { flex: 0 0 auto; gap: 4px; }
+  /* 画面内にチャット入力欄まで収め、送信のたびにスクロールする負担をなくす */
+  .station-view .station-view__stream {
+    height: calc(100vh - var(--nav-height) - 80px);
+    height: calc(100dvh - var(--nav-height) - 80px);
+    min-height: 480px;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+  }
+  .station-view :deep(.chat) { flex: 1 1 auto; height: auto; min-height: 220px; }
+  .station-view :deep(.input) { flex: 0 0 auto; gap: 4px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
   .station-view .thread-bar__title { display: none; }
 }
 @media (max-width: 600px) {
@@ -1215,12 +1392,7 @@ onBeforeUnmount(() => {
   .station-view .thread-bar { margin: 8px 0; padding: 7px 10px; }
   .station-view :deep(.input__field) { font-size: 16px; } /* Prevent iOS focus zoom. */
 }
-.station-view__history-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-.station-view__history-grid > * { min-width: 0; }
-.station-view__history-grid :deep(.playlog__head), .station-view__history-grid :deep(.playlog__item) { flex-wrap: wrap; }
-.station-view__history-grid :deep(.playlog__item-main) { flex-basis: 100%; }
 @media (min-width: 1281px) {
   .station-view .station-view__grid { grid-template-columns: minmax(220px, .65fr) minmax(360px, 1.55fr) minmax(400px, 1.2fr); }
 }
-@media (max-width: 1280px) { .station-view__history-grid { grid-template-columns: 1fr; } }
 </style>

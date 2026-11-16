@@ -494,34 +494,52 @@ function onPushFav(e) {
   const colors = ['#ffffff', '#ff6b8b', '#ffd166', '#06d6a0', '#118ab2', '#e8e8e8']
   const count = 5 + Math.floor(Math.random() * 4)
 
-  for (let i = 0; i < count; i++) {
-    const id = nextParticleId++
-    const p = {
-      id,
-      char: chars[Math.floor(Math.random() * chars.length)],
-      color: colors[Math.floor(Math.random() * colors.length)],
-      x: 30 + Math.random() * 40, // 30% 〜 70% の位置から出現
-      y: 10 + Math.random() * 20,
-      size: 14 + Math.random() * 12,
-      scale: 0.8 + Math.random() * 0.5,
-      rot: (Math.random() - 0.5) * 40,
-      dur: 1000 + Math.random() * 600,
+  // 連打でDOM・アニメーションが増えすぎないよう上限を設ける。
+  // 「視差効果を減らす」設定のときはパーティクルを出さない。
+  const reduceMotion = typeof window !== 'undefined' && window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (!reduceMotion && particles.value.length < 40) {
+    for (let i = 0; i < count; i++) {
+      const id = nextParticleId++
+      const p = {
+        id,
+        char: chars[Math.floor(Math.random() * chars.length)],
+        color: colors[Math.floor(Math.random() * colors.length)],
+        x: 30 + Math.random() * 40, // 30% 〜 70% の位置から出現
+        y: 10 + Math.random() * 20,
+        size: 14 + Math.random() * 12,
+        scale: 0.8 + Math.random() * 0.5,
+        rot: (Math.random() - 0.5) * 40,
+        dur: 1000 + Math.random() * 600,
+      }
+      particles.value.push(p)
+      setTimeout(() => {
+        particles.value = particles.value.filter((item) => item.id !== id)
+      }, p.dur + 50)
     }
-    particles.value.push(p)
-    setTimeout(() => {
-      particles.value = particles.value.filter((item) => item.id !== id)
-    }, p.dur + 50)
   }
 }
 
-// 𝕏 でシェア
+// 𝕏 でシェア（Kiite Cafe の「なうぷれ」を参考にした3行形式）
+//   1行目: #Midair #NowPlaying
+//   2行目: ♪ 曲名 / アーティスト
+//   3行目: Midair_io [局名] で聴いています <YouTube URL>
+//   - 「Midair.io」はURLとして自動リンクされYouTubeのカードを邪魔するため、
+//     ピリオドをアンダーバーにした「Midair_io」と表記する
+//   - サイトのURLは載せず、最後のリンクを YouTube の動画URLにすると、
+//     X は最後のリンクのカードを出すため YouTube の「なうぷれプレビュー」が表示される
 function shareOnX() {
   if (!props.videoId) return
-  const title = trackTitle.value ? `『${trackTitle.value}』` : 'オンエア曲'
-  const ch = props.channelName ? `[${props.channelName}]` : ''
-  const text = `Midair.io ${ch} で ${title} を聴いています！\n#Midair #NowPlaying`
-  const url = `${window.location.origin}${window.location.pathname}`
-  const xUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`
+  const title = trackTitle.value ? `♪ ${trackTitle.value}` : '♪ オンエア曲'
+  const author = trackAuthor.value ? ` / ${trackAuthor.value}` : ''
+  const ch = props.channelName ? ` [${props.channelName}]` : ''
+  const videoUrl = `https://youtu.be/${props.videoId}`
+  const text = [
+    '#Midair #NowPlaying',
+    `${title}${author}`,
+    `Midair_io${ch} で聴いています ${videoUrl}`,
+  ].join('\n')
+  const xUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`
   window.open(xUrl, '_blank', 'noopener,noreferrer')
 }
 

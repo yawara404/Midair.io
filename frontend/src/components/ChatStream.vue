@@ -138,10 +138,13 @@ function parseContent(content) {
 }
 
 // 新着時: 最下部にいれば追従、読んでいる途中なら未読カウント加算
+// （自分が送ったメッセージは、どこを読んでいても必ず見えるようにする）
 watch(
   () => props.messages.length,
   async (newLen, oldLen) => {
-    const stick = atBottom.value
+    const last = props.messages[newLen - 1]
+    const isMine = Boolean(last && props.myHandle && last.author === props.myHandle)
+    const stick = atBottom.value || isMine
     if (!stick) {
       const added = newLen - (oldLen || 0)
       if (added > 0) unreadCount.value += added

@@ -13,6 +13,14 @@
         </button>
         <button
           class="playlog__tab"
+          :class="{ 'is-active': activeTab === 'lottery' }"
+          type="button"
+          @click="activeTab = 'lottery'"
+        >
+          🎯 抽選候補 ({{ candidates.length }})
+        </button>
+        <button
+          class="playlog__tab"
           :class="{ 'is-active': activeTab === 'fav' }"
           type="button"
           @click="activeTab = 'fav'"
@@ -69,7 +77,16 @@
         </li>
       </ul>
 
-      <!-- 2. お気に入り楽曲一覧 -->
+      <!-- 2. 抽選候補一覧 -->
+      <LotteryCandidates
+        v-else-if="activeTab === 'lottery'"
+        :candidates="candidates"
+        :winner="winner"
+        :error="lotteryError"
+        @reload="emit('reload-lottery')"
+      />
+
+      <!-- 3. お気に入り楽曲一覧 -->
       <ul v-else class="playlog__list">
         <li v-if="!songFavStore.favorites.length" class="playlog__empty">
           お気に入りの楽曲がまだありません。<br />
@@ -116,21 +133,32 @@
 import { ref, watch, onMounted } from 'vue'
 import { api } from '../api'
 import { useSongFavoritesStore } from '../stores/songFavorites'
+import LotteryCandidates from './LotteryCandidates.vue'
 
 const props = defineProps({
   stationId: { type: [Number, String], default: null },
   latest: { type: Object, default: null },
   reloadKey: { type: Number, default: 0 },
+  // 「抽選候補」タブに表示するデータ（親の StationView が WebSocket で更新）
+  candidates: { type: Array, default: () => [] },
+  winner: { type: Object, default: null },
+  lotteryError: { type: Boolean, default: false },
 })
-const emit = defineEmits(['select-request'])
+const emit = defineEmits(['select-request', 'reload-lottery', 'tracks'])
 
 const songFavStore = useSongFavoritesStore()
 
 const tracks = ref([])
 // デフォルトで開いておく（曲の履歴がすぐ見えてリクエストできる）
 const open = ref(true)
-const activeTab = ref('log') // 'log' | 'fav'
+const activeTab = ref('log') // 'log' | 'lottery' | 'fav'
 const MAX_TRACKS = 40
+
+// 抽選に参加できたときなど、候補タブをすぐ見せたいときに使う
+function showLottery() {
+  activeTab.value = 'lottery'
+  open.value = true
+}
 
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -186,7 +214,11 @@ watch(
 )
 watch(() => props.reloadKey, load)
 watch(() => props.stationId, load)
+// 取得した再生ログを親（StationView）へ渡し、OGP/ページタイトルの二重取得をなくす
+watch(tracks, (list) => emit('tracks', list), { immediate: true })
 onMounted(load)
+
+defineExpose({ showLottery })
 </script>
 
 <style scoped>
@@ -251,6 +283,15 @@ onMounted(load)
   max-height: 260px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* 「抽選候補」タブはプレイヤー下のパネル内に収める（カードの二重枠を外す） */
+.playlog__body :deep(.lottery) {
+  border: 0;
+  background: transparent;
+}
+.playlog__body :deep(.lottery__list) {
+  max-height: none;
 }
 
 .playlog__list {
